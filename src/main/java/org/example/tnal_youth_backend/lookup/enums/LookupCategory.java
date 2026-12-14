@@ -87,6 +87,12 @@ public enum LookupCategory {
             "political-parties",
             "គណបក្សនយោបាយ",
             "Political Party"
+    ),
+
+    EXPENSE_CATEGORY(
+            "expense-categories",
+            "ប្រភេទចំណាយផ្ទាល់ខ្លួន",
+            "Personal Expense Category"
     );
 
     private final String path;
