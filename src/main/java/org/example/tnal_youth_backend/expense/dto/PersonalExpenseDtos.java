@@ -18,14 +18,6 @@ public final class PersonalExpenseDtos {
     // Responses
     // ----------------------------------------------------------------
 
-    public record CategoryOption(
-            Short id,
-            String code,
-            String labelKm,
-            String labelEn
-    ) {
-    }
-
     public record ActivityOption(
             Long id,
             String titleKm,
@@ -45,9 +37,6 @@ public final class PersonalExpenseDtos {
     public record ExpenseItem(
             Long id,
             String name,
-            Short categoryId,
-            String categoryLabelKm,
-            String categoryLabelEn,
             BigDecimal amountKhr,
             BigDecimal amountUsd,
             Long activityId,
@@ -113,7 +102,6 @@ public final class PersonalExpenseDtos {
     public record ExpenseRow(
             Long id,
             String name,
-            Short categoryId,
             BigDecimal amountKhr,
             BigDecimal amountUsd,
             Long activityId,

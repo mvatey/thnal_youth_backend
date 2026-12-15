@@ -32,8 +32,6 @@ import org.example.tnal_youth_backend.member.education.repository.EducationLevel
 
 import org.example.tnal_youth_backend.member.ethnicity.entity.Ethnicity;
 import org.example.tnal_youth_backend.member.ethnicity.repository.EthnicityRepository;
-import org.example.tnal_youth_backend.expense.category.ExpenseCategory;
-import org.example.tnal_youth_backend.expense.category.ExpenseCategoryRepository;
 
 import org.example.tnal_youth_backend.member.language.entity.Language;
 import org.example.tnal_youth_backend.member.language.repository.LanguageRepository;
@@ -107,9 +105,6 @@ public class AdminLookupServiceImpl
 
     private final EthnicityRepository
             ethnicityRepository;
-
-    private final ExpenseCategoryRepository
-            expenseCategoryRepository;
 
     private final PaymentMethodRepository
             paymentMethodRepository;
@@ -195,11 +190,6 @@ public class AdminLookupServiceImpl
                 categoryResponse(
                         LookupCategory.DOCUMENT_TYPE,
                         documentTypeRepository.count()
-                ),
-
-                categoryResponse(
-                        LookupCategory.EXPENSE_CATEGORY,
-                        expenseCategoryRepository.count()
                 ),
 
                 categoryResponse(
@@ -328,13 +318,6 @@ public class AdminLookupServiceImpl
                     case DOCUMENT_TYPE ->
                             documentTypeRepository
                                     .findAllByOrderBySortOrderAscIdAsc()
-                                    .stream()
-                                    .map(this::toResponse)
-                                    .toList();
-
-                    case EXPENSE_CATEGORY ->
-                            expenseCategoryRepository
-                                    .findAllByOrderByIdAsc()
                                     .stream()
                                     .map(this::toResponse)
                                     .toList();
@@ -688,24 +671,6 @@ public class AdminLookupServiceImpl
 
                 yield toResponse(
                         documentTypeRepository
-                                .saveAndFlush(
-                                        entity
-                                )
-                );
-            }
-
-            case EXPENSE_CATEGORY -> {
-
-                ExpenseCategory entity =
-                        ExpenseCategory.builder()
-                                .code(code)
-                                .labelKm(labelKm)
-                                .labelEn(labelEn)
-                                .isActive(active)
-                                .build();
-
-                yield toResponse(
-                        expenseCategoryRepository
                                 .saveAndFlush(
                                         entity
                                 )
@@ -1188,34 +1153,6 @@ public class AdminLookupServiceImpl
                 );
             }
 
-            case EXPENSE_CATEGORY -> {
-                ExpenseCategory entity =
-                        expenseCategoryRepository
-                                .findById(id)
-                                .orElseThrow(
-                                        () ->
-                                                notFound(
-                                                        resolvedCategory,
-                                                        id
-                                                )
-                                );
-
-                entity.setLabelKm(
-                        labelKm
-                );
-
-                entity.setLabelEn(
-                        labelEn
-                );
-
-                yield toResponse(
-                        expenseCategoryRepository
-                                .saveAndFlush(
-                                        entity
-                                )
-                );
-            }
-
             case ETHNICITY -> {
                 Ethnicity entity =
                         ethnicityRepository
@@ -1638,30 +1575,6 @@ public class AdminLookupServiceImpl
                 );
             }
 
-            case EXPENSE_CATEGORY -> {
-                ExpenseCategory entity =
-                        expenseCategoryRepository
-                                .findById(id)
-                                .orElseThrow(
-                                        () ->
-                                                notFound(
-                                                        resolvedCategory,
-                                                        id
-                                                )
-                                );
-
-                entity.setIsActive(
-                        active
-                );
-
-                yield toResponse(
-                        expenseCategoryRepository
-                                .saveAndFlush(
-                                        entity
-                                )
-                );
-            }
-
             case ETHNICITY -> {
                 Ethnicity entity =
                         ethnicityRepository
@@ -2001,27 +1914,6 @@ public class AdminLookupServiceImpl
 
     private AdminLookupResponse
     toResponse(
-            ExpenseCategory entity
-    ) {
-
-        return new AdminLookupResponse(
-                entity.getId(),
-                entity.getCode(),
-                entity.getLabelKm(),
-                entity.getLabelEn(),
-                null,
-                entity.getIsActive(),
-                null,
-                null,
-                null,
-                null,
-                entity.getCreatedAt(),
-                entity.getUpdatedAt()
-        );
-    }
-
-    private AdminLookupResponse
-    toResponse(
             Ethnicity entity
     ) {
 
@@ -2335,12 +2227,6 @@ public class AdminLookupServiceImpl
 
             case DOCUMENT_TYPE ->
                     documentTypeRepository
-                            .existsByCodeIgnoreCase(
-                                    code
-                            );
-
-            case EXPENSE_CATEGORY ->
-                    expenseCategoryRepository
                             .existsByCodeIgnoreCase(
                                     code
                             );

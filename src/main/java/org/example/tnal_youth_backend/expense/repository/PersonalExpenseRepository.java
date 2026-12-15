@@ -37,7 +37,7 @@ public class PersonalExpenseRepository {
     /**
      * One person's expenses, newest first, with their files. Any of the
      * filters may be null: a date range (inclusive) and a search over the
-     * expense name, category and activity.
+     * expense name and activity.
      */
     public List<ExpenseItem> findForUser(
             Long userId,
@@ -48,9 +48,6 @@ public class PersonalExpenseRepository {
         String sql = """
                 SELECT e.id,
                        e.name,
-                       e.category_id,
-                       c.label_km AS category_label_km,
-                       c.label_en AS category_label_en,
                        e.amount_khr,
                        e.amount_usd,
                        e.activity_id,
@@ -58,7 +55,6 @@ public class PersonalExpenseRepository {
                        a.title_en AS activity_title_en,
                        e.spent_on
                 FROM personal_expenses e
-                LEFT JOIN expense_categories c ON c.id = e.category_id
                 LEFT JOIN activities a ON a.id = e.activity_id
                 WHERE e.user_id = :userId
                   AND (CAST(:from AS date) IS NULL OR e.spent_on >= CAST(:from AS date))
@@ -66,8 +62,6 @@ public class PersonalExpenseRepository {
                   AND (
                       CAST(:search AS text) IS NULL
                       OR e.name ILIKE CAST(:search AS text)
-                      OR c.label_km ILIKE CAST(:search AS text)
-                      OR c.label_en ILIKE CAST(:search AS text)
                       OR a.title_km ILIKE CAST(:search AS text)
                       OR a.title_en ILIKE CAST(:search AS text)
                   )
@@ -87,9 +81,6 @@ public class PersonalExpenseRepository {
             Object[] row = new Object[]{
                     rs.getLong("id"),
                     rs.getString("name"),
-                    (Short) rs.getObject("category_id", Short.class),
-                    rs.getString("category_label_km"),
-                    rs.getString("category_label_en"),
                     rs.getBigDecimal("amount_khr"),
                     rs.getBigDecimal("amount_usd"),
                     (Long) rs.getObject("activity_id", Long.class),
@@ -112,15 +103,12 @@ public class PersonalExpenseRepository {
             items.add(new ExpenseItem(
                     id,
                     (String) r[1],
-                    (Short) r[2],
-                    (String) r[3],
-                    (String) r[4],
-                    (BigDecimal) r[5],
-                    (BigDecimal) r[6],
-                    (Long) r[7],
-                    (String) r[8],
-                    (String) r[9],
-                    (LocalDate) r[10],
+                    (BigDecimal) r[2],
+                    (BigDecimal) r[3],
+                    (Long) r[4],
+                    (String) r[5],
+                    (String) r[6],
+                    (LocalDate) r[7],
                     filesByExpense.getOrDefault(id, List.of())
             ));
         }
@@ -371,10 +359,10 @@ public class PersonalExpenseRepository {
     public Long insert(Long userId, ExpenseRow row, String name) {
         String sql = """
                 INSERT INTO personal_expenses
-                    (user_id, name, category_id, amount_khr, amount_usd,
+                    (user_id, name, amount_khr, amount_usd,
                      activity_id, spent_on)
                 VALUES
-                    (:userId, :name, :categoryId, :amountKhr, :amountUsd,
+                    (:userId, :name, :amountKhr, :amountUsd,
                      :activityId, :spentOn)
                 RETURNING id
                 """;
@@ -391,7 +379,6 @@ public class PersonalExpenseRepository {
         String sql = """
                 UPDATE personal_expenses
                 SET name = :name,
-                    category_id = :categoryId,
                     amount_khr = :amountKhr,
                     amount_usd = :amountUsd,
                     activity_id = :activityId,
@@ -415,7 +402,6 @@ public class PersonalExpenseRepository {
         return new MapSqlParameterSource()
                 .addValue("userId", userId)
                 .addValue("name", name)
-                .addValue("categoryId", row.categoryId())
                 .addValue("amountKhr", row.amountKhr())
                 .addValue("amountUsd", row.amountUsd())
                 .addValue("activityId", row.activityId())
@@ -489,19 +475,6 @@ public class PersonalExpenseRepository {
         );
 
         return count == null ? 0 : count;
-    }
-
-    public boolean categoryExists(Short categoryId) {
-        Integer count = jdbc.queryForObject(
-                """
-                SELECT COUNT(*) FROM expense_categories
-                WHERE id = :id
-                """,
-                new MapSqlParameterSource("id", categoryId),
-                Integer.class
-        );
-
-        return count != null && count > 0;
     }
 
     /** Ids among the given expenses that this account owns. */

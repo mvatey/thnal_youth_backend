@@ -4,7 +4,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.example.tnal_youth_backend.common.response.ApiResponse;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ActivityOption;
-import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.CategoryOption;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PeopleList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PersonDetail;
@@ -38,12 +37,6 @@ public class PersonalExpenseController {
             "hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')";
 
     private final PersonalExpenseService service;
-
-    @GetMapping("/categories")
-    @PreAuthorize(READ_ACCESS)
-    public ApiResponse<List<CategoryOption>> categories() {
-        return ApiResponse.ok(service.categories());
-    }
 
     @GetMapping("/activities")
     @PreAuthorize(READ_ACCESS)

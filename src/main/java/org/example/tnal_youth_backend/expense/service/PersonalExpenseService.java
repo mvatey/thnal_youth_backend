@@ -5,9 +5,7 @@ import org.example.tnal_youth_backend.authentication.model.entity.User;
 import org.example.tnal_youth_backend.authentication.model.enums.UserRole;
 import org.example.tnal_youth_backend.authentication.security.SecurityUtil;
 import org.example.tnal_youth_backend.common.exception.BusinessException;
-import org.example.tnal_youth_backend.expense.category.ExpenseCategoryRepository;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ActivityOption;
-import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.CategoryOption;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseItem;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseRow;
@@ -44,26 +42,12 @@ public class PersonalExpenseService {
     private static final int MAX_NAME_LENGTH = 255;
 
     private final PersonalExpenseRepository repository;
-    private final ExpenseCategoryRepository categoryRepository;
     private final ViewerAccessService viewerAccessService;
     private final StaffBranchScopeService staffBranchScopeService;
 
     // ----------------------------------------------------------------
     // Lookups for the form
     // ----------------------------------------------------------------
-
-    @Transactional(readOnly = true)
-    public List<CategoryOption> categories() {
-        return categoryRepository.findAllByIsActiveTrueOrderByIdAsc()
-                .stream()
-                .map(category -> new CategoryOption(
-                        category.getId(),
-                        category.getCode(),
-                        category.getLabelKm(),
-                        category.getLabelEn()
-                ))
-                .toList();
-    }
 
     @Transactional(readOnly = true)
     public List<ActivityOption> activities() {
@@ -234,7 +218,6 @@ public class PersonalExpenseService {
             ExpenseRow clean = new ExpenseRow(
                     row.id(),
                     name,
-                    row.categoryId(),
                     money(row.amountKhr()),
                     money(row.amountUsd()),
                     row.activityId(),
@@ -295,11 +278,6 @@ public class PersonalExpenseService {
                     "EXPENSE_AMOUNT_REQUIRED",
                     "Enter an amount in riel or USD for each expense"
             );
-        }
-
-        if (row.categoryId() != null
-                && !repository.categoryExists(row.categoryId())) {
-            throw bad("EXPENSE_CATEGORY_INVALID", "That category does not exist");
         }
 
         if (row.activityId() != null) {
