@@ -554,22 +554,54 @@ public class MemberTableReportService {
             }
 
             Totals totals = table.totals();
+
+            // One total line that spans the table: the member count.
             org.apache.poi.ss.usermodel.Row total = sheet.createRow(rowIndex);
             total.setHeightInPoints(28);
 
-            put(total, 0, (english ? "Total: " : "សរុប៖ ") + totals.members()
-                    + (english ? " members" : " នាក់"), totalStyle);
-            put(total, 1, "", totalStyle);
-            put(total, 2, "", totalStyle);
-            put(total, 3, (english ? "Female " : "ស្រី ") + totals.female()
-                    + " / " + totals.members(), totalStyle);
-            put(total, 4, (english ? "On voter list " : "មានឈ្មោះបោះឆ្នោត ") + totals.canElect()
-                    + " / " + totals.members(), totalStyle);
-            put(total, 5, (english ? "Under 18 " : "ក្រោម ១៨ ឆ្នាំ ") + totals.under18()
-                    + " / " + totals.members(), totalStyle);
-            put(total, 6, "", totalStyle);
+            put(total, 0, (english ? "Total members: " : "សរុបសមាជិក៖ ") + totals.members()
+                    + (english ? "" : " នាក់"), totalStyle);
+
+            for (int column = 1; column <= last; column++) {
+                put(total, column, "", totalStyle);
+            }
+
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, last));
+            rowIndex++;
+
+            rowIndex++; // a blank line before the summary
+
+            // The breakdown gets its own small table, so its figures are not
+            // read as belonging to the columns above.
+            org.apache.poi.ss.usermodel.Row summaryHead = sheet.createRow(rowIndex);
+            summaryHead.setHeightInPoints(26);
+
+            put(summaryHead, 0, english ? "Summary" : "សង្ខេប", headerStyle);
+            put(summaryHead, 1, "", headerStyle);
+            put(summaryHead, 2, "", headerStyle);
+            put(summaryHead, 3, english ? "Members" : "ចំនួន", headerStyle);
             sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 2));
             rowIndex++;
+
+            String[][] summary = {
+                    {english ? "Female" : "ស្រី", totals.female() + " / " + totals.members()},
+                    {english ? "On the voter list" : "មានឈ្មោះបោះឆ្នោត", totals.canElect() + " / " + totals.members()},
+                    {english ? "Under 18" : "អាយុក្រោម ១៨ ឆ្នាំ", totals.under18() + " / " + totals.members()},
+            };
+
+            for (int index = 0; index < summary.length; index++) {
+                boolean pale = index % 2 == 1;
+
+                org.apache.poi.ss.usermodel.Row line = sheet.createRow(rowIndex);
+                line.setHeightInPoints(24);
+
+                put(line, 0, summary[index][0], pale ? textPale : textStyle);
+                put(line, 1, "", pale ? textPale : textStyle);
+                put(line, 2, "", pale ? textPale : textStyle);
+                put(line, 3, summary[index][1], pale ? centrePale : centreStyle);
+                sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 2));
+                rowIndex++;
+            }
 
             rowIndex++; // a blank line before who generated it
 
