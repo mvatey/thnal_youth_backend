@@ -1,6 +1,7 @@
 package org.example.tnal_youth_backend.report;
 
 import lombok.RequiredArgsConstructor;
+import org.example.tnal_youth_backend.common.response.ApiResponse;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -34,6 +35,7 @@ public class ReportController {
     private final MemberRegisterReportService memberRegisterReportService;
     private final NationalSummaryReportService nationalSummaryReportService;
     private final BranchReportService branchReportService;
+    private final BranchTableReportService branchTableReportService;
 
     // The whole-country summary: administrators, and the central branch on
     // "all branches" (the service refuses anyone who does not read every
@@ -112,6 +114,27 @@ public class ReportController {
                                 .toString()
                 )
                 .body(file.content());
+    }
+
+    // The Report > Branches table (JSON, every matching branch). The level
+    // and the province / district / commune only narrow it; with none given
+    // it is every branch the caller may read.
+    @GetMapping("/branches/table")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ApiResponse<BranchTableReportService.BranchTable> branchTable(
+            @RequestParam(required = false) Short levelId,
+            @RequestParam(required = false) Short provinceId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(required = false) Integer communeId
+    ) {
+        return ApiResponse.ok(
+                branchTableReportService.build(
+                        levelId,
+                        provinceId,
+                        districtId,
+                        communeId
+                )
+        );
     }
 
     @GetMapping("/member-register")
