@@ -7,13 +7,6 @@ import org.example.tnal_youth_backend.authentication.security.SecurityUtil;
 import org.example.tnal_youth_backend.common.exception.BusinessException;
 import org.example.tnal_youth_backend.security.StaffBranchScopeService;
 import org.example.tnal_youth_backend.security.ViewerAccessService;
-import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.FillPatternType;
-import org.apache.poi.ss.usermodel.HorizontalAlignment;
-import org.apache.poi.ss.usermodel.IndexedColors;
-import org.apache.poi.ss.usermodel.VerticalAlignment;
-import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.HttpStatus;
@@ -28,10 +21,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static org.example.tnal_youth_backend.report.ReportExcelSupport.borders;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.fileName;
+import static org.example.tnal_youth_backend.report.ReportExcelSupport.finish;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.generatedLine;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.put;
+import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHeaderRow;
+import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHeading;
+import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeSummary;
+
+import org.example.tnal_youth_backend.report.ReportExcelSupport.Styles;
 
 /*
  * The Report > Branches table: one row per branch with its member count, how
@@ -209,10 +207,9 @@ public class BranchTableReportService {
     // ----------------------------------------------------------------
 
     /**
-     * The same table as an Excel file. The file is named after what was
-     * filtered (the level and the province / district / commune), the
-     * figures end with a total row, and the last line says who generated the
-     * file and on what date and time (Cambodia time).
+     * The same table as an Excel file. The title and the file name both say
+     * what was filtered (the level and the province / district / commune), the
+     * generated-by line sits under the title, and a summary follows the table.
      */
     @Transactional(readOnly = true)
     public ExcelFile download(
@@ -226,32 +223,43 @@ public class BranchTableReportService {
 
         BranchTable table = build(levelId, provinceId, districtId, communeId);
 
-        List<String> filters = new ArrayList<>();
+        // names label the file and the title; labelled is the filter line.
+        List<String> names = new ArrayList<>();
+        List<String> labelled = new ArrayList<>();
 
         if (levelId != null) {
-            filters.add(levelName(levelId, english));
+            String level = levelName(levelId, english);
+
+            names.add(level);
+            labelled.add((english ? "Level: " : "កម្រិតសាខា៖ ") + level);
         }
 
-        addName(filters, "provinces", provinceId, english);
-        addName(filters, "districts", districtId, english);
-        addName(filters, "communes", communeId, english);
+        addName(names, labelled, english ? "Province: " : "ខេត្ត/រាជធានី៖ ",
+                "provinces", provinceId, english);
+        addName(names, labelled, english ? "District: " : "ស្រុក/ខណ្ឌ៖ ",
+                "districts", districtId, english);
+        addName(names, labelled, english ? "Commune: " : "ឃុំ/សង្កាត់៖ ",
+                "communes", communeId, english);
 
-        String title = english ? "Branch report" : "របាយការណ៍សាខា";
-        String scope = filters.isEmpty()
+        String reportName = english ? "Branch report" : "របាយការណ៍សាខា";
+        String heading = names.isEmpty()
+                ? reportName
+                : reportName + " - " + String.join(" - ", names);
+        String filterLine = labelled.isEmpty()
                 ? (english ? "All branches" : "សាខាទាំងអស់")
-                : String.join(" - ", filters);
+                : String.join("   |   ", labelled);
 
         String generated = generatedLine(SecurityUtil.getCurrentUser(), english);
 
-        byte[] content = workbook(table, title, scope, generated, english);
+        byte[] content = workbook(table, heading, filterLine, generated, english);
 
-        return new ExcelFile(content, fileName(title, filters));
+        return new ExcelFile(content, fileName(reportName, names));
     }
 
     private byte[] workbook(
             BranchTable table,
-            String title,
-            String scope,
+            String heading,
+            String filterLine,
             String generated,
             boolean english
     ) {
@@ -266,104 +274,54 @@ public class BranchTableReportService {
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
             XSSFSheet sheet = workbook.createSheet(english ? "Branches" : "សាខា");
-
-            XSSFFont bold = workbook.createFont();
-            bold.setBold(true);
-
-            XSSFFont heading = workbook.createFont();
-            heading.setBold(true);
-            heading.setFontHeightInPoints((short) 14);
-
-            CellStyle titleStyle = workbook.createCellStyle();
-            titleStyle.setFont(heading);
-
-            CellStyle headerStyle = workbook.createCellStyle();
-            headerStyle.setFont(bold);
-            headerStyle.setAlignment(HorizontalAlignment.CENTER);
-            headerStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            headerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
-            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            borders(headerStyle);
-
-            CellStyle textStyle = workbook.createCellStyle();
-            textStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            borders(textStyle);
-
-            CellStyle centreStyle = workbook.createCellStyle();
-            centreStyle.setAlignment(HorizontalAlignment.CENTER);
-            centreStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            borders(centreStyle);
-
-            CellStyle totalStyle = workbook.createCellStyle();
-            totalStyle.setFont(bold);
-            totalStyle.setAlignment(HorizontalAlignment.CENTER);
-            totalStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            totalStyle.setFillForegroundColor(IndexedColors.LIGHT_YELLOW.getIndex());
-            totalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            borders(totalStyle);
-
-            CellStyle noteStyle = workbook.createCellStyle();
-            XSSFFont italic = workbook.createFont();
-            italic.setItalic(true);
-            noteStyle.setFont(italic);
+            Styles styles = new Styles(workbook);
 
             int last = headers.length - 1;
-            int rowIndex = 0;
+            int headerIndex = writeHeading(sheet, styles, heading, filterLine, generated, last);
 
-            org.apache.poi.ss.usermodel.Row titleRow = sheet.createRow(rowIndex++);
-            put(titleRow, 0, title, titleStyle);
-            sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, last));
+            writeHeaderRow(sheet, styles, headerIndex, headers);
 
-            org.apache.poi.ss.usermodel.Row scopeRow = sheet.createRow(rowIndex++);
-            put(scopeRow, 0, scope, null);
-            sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, last));
-
-            rowIndex++; // a blank line before the table
-
-            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(rowIndex++);
-            headerRow.setHeightInPoints(24);
-
-            for (int column = 0; column < headers.length; column++) {
-                put(headerRow, column, headers[column], headerStyle);
-            }
-
+            int rowIndex = headerIndex + 1;
             int number = 1;
 
             for (Row row : table.items()) {
-                org.apache.poi.ss.usermodel.Row line = sheet.createRow(rowIndex++);
+                boolean pale = number % 2 == 0;
 
-                put(line, 0, number++, centreStyle);
+                org.apache.poi.ss.usermodel.Row line = sheet.createRow(rowIndex++);
+                line.setHeightInPoints(24);
+
+                put(line, 0, number++, styles.centre(pale));
                 put(line, 1, english && row.nameEn() != null && !row.nameEn().isBlank()
-                        ? row.nameEn() : row.nameKm(), textStyle);
-                put(line, 2, levelName(row.levelId(), english), centreStyle);
-                put(line, 3, row.totalMembers(), centreStyle);
-                put(line, 4, row.femaleMembers(), centreStyle);
-                put(line, 5, answer(row.legallyRegistered(), yes, no), centreStyle);
-                put(line, 6, answer(row.hasLocation(), yes, no), centreStyle);
+                        ? row.nameEn() : row.nameKm(), styles.text(pale));
+                put(line, 2, levelName(row.levelId(), english), styles.centre(pale));
+                put(line, 3, row.totalMembers(), styles.centre(pale));
+                put(line, 4, row.femaleMembers(), styles.centre(pale));
+                put(line, 5, answer(row.legallyRegistered(), yes, no), styles.centre(pale));
+                put(line, 6, answer(row.hasLocation(), yes, no), styles.centre(pale));
             }
 
             Totals totals = table.totals();
-            org.apache.poi.ss.usermodel.Row total = sheet.createRow(rowIndex++);
+            String ofBranches = " / " + totals.branches();
 
-            put(total, 0, "", totalStyle);
-            put(total, 1, english ? "Total" : "សរុប", totalStyle);
-            put(total, 2, totals.branches() + (english ? " branches" : " សាខា"), totalStyle);
-            put(total, 3, totals.totalMembers(), totalStyle);
-            put(total, 4, totals.femaleMembers() + " / " + totals.totalMembers(), totalStyle);
-            put(total, 5, totals.legallyRegistered() + " / " + totals.branches(), totalStyle);
-            put(total, 6, totals.hasLocation() + " / " + totals.branches(), totalStyle);
+            writeSummary(
+                    sheet,
+                    styles,
+                    rowIndex,
+                    last,
+                    (english ? "Total branches: " : "សរុបសាខា៖ ") + totals.branches()
+                            + (english ? "" : " សាខា"),
+                    english ? "Summary" : "សង្ខេប",
+                    english ? "Total" : "ចំនួន",
+                    new String[][]{
+                            {english ? "Total members" : "សមាជិកសរុប", String.valueOf(totals.totalMembers())},
+                            {english ? "Female members" : "សមាជិកស្រី",
+                                    totals.femaleMembers() + " / " + totals.totalMembers()},
+                            {english ? "Registered by law" : "រត់ច្បាប់រួច", totals.legallyRegistered() + ofBranches},
+                            {english ? "Has a location" : "មានទីតាំង", totals.hasLocation() + ofBranches},
+                    }
+            );
 
-            rowIndex++; // a blank line before who generated it
-
-            org.apache.poi.ss.usermodel.Row note = sheet.createRow(rowIndex);
-            put(note, 0, generated, noteStyle);
-            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, last));
-
-            int[] widths = {8, 34, 26, 16, 12, 18, 16};
-
-            for (int column = 0; column < widths.length; column++) {
-                sheet.setColumnWidth(column, widths[column] * 256);
-            }
+            finish(sheet, new int[]{8, 34, 26, 16, 12, 18, 16}, headerIndex);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             workbook.write(out);
@@ -400,13 +358,21 @@ public class BranchTableReportService {
         };
     }
 
-    // Adds the name of the chosen province / district / commune.
-    private void addName(List<String> into, String table, Number id, boolean english) {
+    // Adds the name of the chosen province / district / commune, bare to the
+    // file name and labelled to the filter line.
+    private void addName(
+            List<String> names,
+            List<String> labelled,
+            String label,
+            String table,
+            Number id,
+            boolean english
+    ) {
         if (id == null) {
             return;
         }
 
-        List<String> names = jdbc.query(
+        List<String> found = jdbc.query(
                 "SELECT name_km, name_en FROM " + table + " WHERE id = :id",
                 new MapSqlParameterSource("id", id),
                 (rs, rowNum) -> {
@@ -417,8 +383,9 @@ public class BranchTableReportService {
                 }
         );
 
-        if (!names.isEmpty() && names.get(0) != null) {
-            into.add(names.get(0));
+        if (!found.isEmpty() && found.get(0) != null) {
+            names.add(found.get(0));
+            labelled.add(label + found.get(0));
         }
     }
 }

@@ -3,7 +3,16 @@ package org.example.tnal_youth_backend.report;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFFont;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.example.tnal_youth_backend.authentication.model.entity.User;
 
 import java.time.ZoneId;
@@ -88,5 +97,225 @@ final class ReportExcelSupport {
                 .trim();
 
         return name + ".xlsx";
+    }
+
+    // ----------------------------------------------------------------
+    // The look every table report shares: Khmer fonts, sky blue and navy,
+    // a pale zebra, and a thin blue-grey grid.
+    // ----------------------------------------------------------------
+
+    private static final String BODY_FONT = "Khmer OS Battambang";
+    private static final String TITLE_FONT = "Khmer OS Muol Light";
+
+    private static final byte[] NAVY = {(byte) 0x0B, (byte) 0x3C, (byte) 0x5D};
+    private static final byte[] SKY = {(byte) 0x9D, (byte) 0xD5, (byte) 0xF0};
+    private static final byte[] SKY_PALE = {(byte) 0xEE, (byte) 0xF7, (byte) 0xFC};
+    private static final byte[] SKY_TOTAL = {(byte) 0xCF, (byte) 0xE8, (byte) 0xF7};
+    private static final byte[] GRID = {(byte) 0x8F, (byte) 0xB8, (byte) 0xD0};
+    private static final byte[] MUTED = {(byte) 0x4A, (byte) 0x6A, (byte) 0x80};
+
+    static final class Styles {
+        final XSSFCellStyle title;
+        final XSSFCellStyle line;
+        final XSSFCellStyle note;
+        final XSSFCellStyle header;
+        final XSSFCellStyle total;
+
+        private final XSSFCellStyle text;
+        private final XSSFCellStyle centre;
+        private final XSSFCellStyle textPale;
+        private final XSSFCellStyle centrePale;
+
+        Styles(XSSFWorkbook workbook) {
+            XSSFFont titleFont = font(workbook, TITLE_FONT, 15, false, false, NAVY);
+            XSSFFont lineFont = font(workbook, BODY_FONT, 11, false, false, MUTED);
+            XSSFFont headFont = font(workbook, BODY_FONT, 12, true, false, NAVY);
+            XSSFFont bodyFont = font(workbook, BODY_FONT, 12, false, false, null);
+            XSSFFont totalFont = font(workbook, BODY_FONT, 12, true, false, NAVY);
+            XSSFFont noteFont = font(workbook, BODY_FONT, 11, false, true, MUTED);
+
+            title = style(workbook, titleFont, HorizontalAlignment.CENTER, null, false);
+            line = style(workbook, lineFont, HorizontalAlignment.CENTER, null, false);
+            note = style(workbook, noteFont, HorizontalAlignment.CENTER, null, false);
+            header = style(workbook, headFont, HorizontalAlignment.CENTER, SKY, true);
+            total = style(workbook, totalFont, HorizontalAlignment.CENTER, SKY_TOTAL, true);
+            text = style(workbook, bodyFont, HorizontalAlignment.LEFT, null, true);
+            centre = style(workbook, bodyFont, HorizontalAlignment.CENTER, null, true);
+            textPale = style(workbook, bodyFont, HorizontalAlignment.LEFT, SKY_PALE, true);
+            centrePale = style(workbook, bodyFont, HorizontalAlignment.CENTER, SKY_PALE, true);
+        }
+
+        // Body cells; every second row takes the pale tint.
+        XSSFCellStyle text(boolean pale) {
+            return pale ? textPale : text;
+        }
+
+        XSSFCellStyle centre(boolean pale) {
+            return pale ? centrePale : centre;
+        }
+    }
+
+    private static XSSFFont font(
+            XSSFWorkbook workbook,
+            String name,
+            int size,
+            boolean bold,
+            boolean italic,
+            byte[] colour
+    ) {
+        XSSFFont font = workbook.createFont();
+
+        font.setFontName(name);
+        font.setFontHeightInPoints((short) size);
+        font.setBold(bold);
+        font.setItalic(italic);
+
+        if (colour != null) {
+            font.setColor(new XSSFColor(colour, null));
+        }
+
+        return font;
+    }
+
+    private static XSSFCellStyle style(
+            XSSFWorkbook workbook,
+            XSSFFont font,
+            HorizontalAlignment alignment,
+            byte[] fill,
+            boolean bordered
+    ) {
+        XSSFCellStyle style = workbook.createCellStyle();
+
+        style.setFont(font);
+        style.setAlignment(alignment);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(bordered);
+
+        if (fill != null) {
+            style.setFillForegroundColor(new XSSFColor(fill, null));
+            style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        }
+
+        if (bordered) {
+            XSSFColor grid = new XSSFColor(GRID, null);
+
+            style.setBorderTop(BorderStyle.THIN);
+            style.setBorderBottom(BorderStyle.THIN);
+            style.setBorderLeft(BorderStyle.THIN);
+            style.setBorderRight(BorderStyle.THIN);
+            style.setTopBorderColor(grid);
+            style.setBottomBorderColor(grid);
+            style.setLeftBorderColor(grid);
+            style.setRightBorderColor(grid);
+        }
+
+        return style;
+    }
+
+    /*
+     * The top of the sheet: the title, the filter line and who generated the
+     * file (all three centred, so the reader sees it without scrolling down),
+     * then a blank line. Returns the row the table's header goes on.
+     */
+    static int writeHeading(
+            XSSFSheet sheet,
+            Styles styles,
+            String heading,
+            String filterLine,
+            String generated,
+            int lastColumn
+    ) {
+        int rowIndex = 0;
+
+        Row titleRow = sheet.createRow(rowIndex);
+        titleRow.setHeightInPoints(34);
+        put(titleRow, 0, heading, styles.title);
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastColumn));
+        rowIndex++;
+
+        Row lineRow = sheet.createRow(rowIndex);
+        lineRow.setHeightInPoints(22);
+        put(lineRow, 0, filterLine, styles.line);
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastColumn));
+        rowIndex++;
+
+        Row noteRow = sheet.createRow(rowIndex);
+        noteRow.setHeightInPoints(22);
+        put(noteRow, 0, generated, styles.note);
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastColumn));
+        rowIndex++;
+
+        return rowIndex + 1; // a blank line before the table
+    }
+
+    static void writeHeaderRow(XSSFSheet sheet, Styles styles, int rowIndex, String[] headers) {
+        Row headerRow = sheet.createRow(rowIndex);
+        headerRow.setHeightInPoints(30);
+
+        for (int column = 0; column < headers.length; column++) {
+            put(headerRow, column, headers[column], styles.header);
+        }
+    }
+
+    /*
+     * Under the table: one total line across it, then a small separate table
+     * for the breakdown (label | figure), so its figures are not read as
+     * belonging to the table's columns.
+     */
+    static void writeSummary(
+            XSSFSheet sheet,
+            Styles styles,
+            int rowIndex,
+            int lastColumn,
+            String totalText,
+            String summaryTitle,
+            String figureTitle,
+            String[][] summary
+    ) {
+        Row total = sheet.createRow(rowIndex);
+        total.setHeightInPoints(28);
+        put(total, 0, totalText, styles.total);
+
+        for (int column = 1; column <= lastColumn; column++) {
+            put(total, column, "", styles.total);
+        }
+
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, lastColumn));
+        rowIndex += 2; // a blank line before the summary
+
+        Row head = sheet.createRow(rowIndex);
+        head.setHeightInPoints(26);
+        put(head, 0, summaryTitle, styles.header);
+        put(head, 1, "", styles.header);
+        put(head, 2, "", styles.header);
+        put(head, 3, figureTitle, styles.header);
+        sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 2));
+        rowIndex++;
+
+        for (int index = 0; index < summary.length; index++) {
+            boolean pale = index % 2 == 1;
+
+            Row line = sheet.createRow(rowIndex);
+            line.setHeightInPoints(24);
+            put(line, 0, summary[index][0], styles.text(pale));
+            put(line, 1, "", styles.text(pale));
+            put(line, 2, "", styles.text(pale));
+            put(line, 3, summary[index][1], styles.centre(pale));
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 2));
+            rowIndex++;
+        }
+    }
+
+    // Column widths; the header stays in view; prints one page wide.
+    static void finish(XSSFSheet sheet, int[] widths, int headerIndex) {
+        for (int column = 0; column < widths.length; column++) {
+            sheet.setColumnWidth(column, widths[column] * 256);
+        }
+
+        sheet.createFreezePane(0, headerIndex + 1);
+        sheet.setFitToPage(true);
+        sheet.getPrintSetup().setFitWidth((short) 1);
+        sheet.getPrintSetup().setFitHeight((short) 0);
+        sheet.getPrintSetup().setLandscape(true);
     }
 }
