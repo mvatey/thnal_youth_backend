@@ -36,6 +36,7 @@ public class ReportController {
     private final NationalSummaryReportService nationalSummaryReportService;
     private final BranchReportService branchReportService;
     private final BranchTableReportService branchTableReportService;
+    private final MemberTableReportService memberTableReportService;
 
     // The whole-country summary: administrators, and the central branch on
     // "all branches" (the service refuses anyone who does not read every
@@ -154,6 +155,77 @@ public class ReportController {
                         provinceId,
                         districtId,
                         communeId,
+                        lang
+                );
+
+        return ResponseEntity.ok()
+                .contentType(XLSX)
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(file.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString()
+                )
+                .body(file.content());
+    }
+
+    // The Report > Members table (JSON, every matching member). areaMode is
+    // "branch" (that branch) or "level" (that branch and everything under it).
+    @GetMapping("/members/table")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ApiResponse<MemberTableReportService.MemberTable> memberTable(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
+            @RequestParam(required = false) Integer positionId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Boolean canElect,
+            @RequestParam(required = false) Boolean under18,
+            @RequestParam(required = false) Integer statusId
+    ) {
+        return ApiResponse.ok(
+                memberTableReportService.build(
+                        new MemberTableReportService.Filters(
+                                search,
+                                areaBranchId,
+                                areaMode,
+                                positionId,
+                                gender,
+                                canElect,
+                                under18,
+                                statusId
+                        )
+                )
+        );
+    }
+
+    // The same members as an Excel file named after the filters.
+    @GetMapping("/members/table/download")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ResponseEntity<byte[]> memberTableDownload(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
+            @RequestParam(required = false) Integer positionId,
+            @RequestParam(required = false) String gender,
+            @RequestParam(required = false) Boolean canElect,
+            @RequestParam(required = false) Boolean under18,
+            @RequestParam(required = false) Integer statusId,
+            @RequestParam(required = false, defaultValue = "km") String lang
+    ) {
+        MemberTableReportService.ExcelFile file =
+                memberTableReportService.download(
+                        new MemberTableReportService.Filters(
+                                search,
+                                areaBranchId,
+                                areaMode,
+                                positionId,
+                                gender,
+                                canElect,
+                                under18,
+                                statusId
+                        ),
                         lang
                 );
 
