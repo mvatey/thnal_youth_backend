@@ -31,8 +31,9 @@ public class PersonalExpenseController {
 
     private static final String READ_ACCESS =
             "hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','MEMBER','VIEWER')";
+    // Admin only reviews other people's expenses; they don't record their own.
     private static final String WRITE_ACCESS =
-            "hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','MEMBER')";
+            "hasAnyRole('SECRETARY','BRANCH_LEADER','MEMBER')";
     private static final String PEOPLE_ACCESS =
             "hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')";
 
