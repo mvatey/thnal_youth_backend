@@ -1,12 +1,13 @@
 package org.example.tnal_youth_backend.report;
 
 import lombok.RequiredArgsConstructor;
-import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
-import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -30,7 +31,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static org.example.tnal_youth_backend.report.ReportExcelSupport.borders;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.fileName;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.generatedLine;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.put;
@@ -325,10 +325,21 @@ public class MemberTableReportService {
     // Excel download
     // ----------------------------------------------------------------
 
+    private static final String BODY_FONT = "Khmer OS Battambang";
+    private static final String TITLE_FONT = "Khmer OS Muol Light";
+
+    // Sky blue and navy, with a light zebra and a thin blue-grey grid.
+    private static final byte[] NAVY = {(byte) 0x0B, (byte) 0x3C, (byte) 0x5D};
+    private static final byte[] SKY = {(byte) 0x9D, (byte) 0xD5, (byte) 0xF0};
+    private static final byte[] SKY_PALE = {(byte) 0xEE, (byte) 0xF7, (byte) 0xFC};
+    private static final byte[] SKY_TOTAL = {(byte) 0xCF, (byte) 0xE8, (byte) 0xF7};
+    private static final byte[] GRID = {(byte) 0x8F, (byte) 0xB8, (byte) 0xD0};
+    private static final byte[] MUTED = {(byte) 0x4A, (byte) 0x6A, (byte) 0x80};
+
     /**
-     * The same table as an Excel file. The file is named after what was
-     * filtered, the figures end with a total row, and the last line says who
-     * generated the file and on what date and time (Cambodia time).
+     * The same table as an Excel file. The title and the file name both say
+     * what was filtered, the figures end with a total row, and the last line
+     * says who generated the file and on what date and time (Cambodia time).
      */
     @Transactional(readOnly = true)
     public ExcelFile download(Filters filters, String lang) {
@@ -336,184 +347,250 @@ public class MemberTableReportService {
 
         MemberTable table = build(filters);
 
-        List<String> parts = new ArrayList<>();
+        // nameParts name the file and the title; labelled is the filter line.
+        List<String> nameParts = new ArrayList<>();
+        List<String> labelled = new ArrayList<>();
 
         if (filters.search() != null && !filters.search().isBlank()) {
-            parts.add(filters.search().trim());
+            String search = filters.search().trim();
+
+            nameParts.add(search);
+            labelled.add((english ? "Search: " : "ស្វែងរក៖ ") + search);
         }
 
         if (filters.areaBranchId() != null) {
-            parts.add(lookup(
-                    "SELECT name_km, name_en FROM branches WHERE id = :id",
-                    filters.areaBranchId(),
-                    english
-            ));
+            String area = areaName(filters, english);
+
+            if (!area.isBlank()) {
+                nameParts.add(area);
+                labelled.add((english ? "Branch: " : "សាខា៖ ") + area);
+            }
         }
 
         if (filters.positionId() != null) {
-            parts.add(lookup(
+            String position = lookup(
                     "SELECT label_km, label_en FROM positions WHERE id = :id",
                     filters.positionId(),
                     english
-            ));
+            );
+
+            if (!position.isBlank()) {
+                nameParts.add(position);
+                labelled.add((english ? "Position: " : "តួនាទី៖ ") + position);
+            }
         }
 
         String gender = gender(filters.gender());
 
         if (gender != null) {
-            parts.add(genderName(gender, english));
+            String name = genderName(gender, english);
+
+            nameParts.add(name);
+            labelled.add((english ? "Gender: " : "ភេទ៖ ") + name);
         }
 
         if (filters.canElect() != null) {
-            parts.add(filters.canElect()
+            nameParts.add(filters.canElect()
                     ? (english ? "On the voter list" : "មានឈ្មោះបោះឆ្នោត")
                     : (english ? "Not on the voter list" : "គ្មានឈ្មោះបោះឆ្នោត"));
+            labelled.add((english ? "Voter list: " : "ឈ្មោះបោះឆ្នោត៖ ")
+                    + (filters.canElect()
+                    ? (english ? "yes" : "មាន")
+                    : (english ? "no" : "គ្មាន")));
         }
 
         if (filters.under18() != null) {
-            parts.add(filters.under18()
+            String age = filters.under18()
                     ? (english ? "Under 18" : "អាយុក្រោម ១៨ ឆ្នាំ")
-                    : (english ? "18 and over" : "អាយុចាប់ពី ១៨ ឆ្នាំ"));
+                    : (english ? "18 and over" : "អាយុចាប់ពី ១៨ ឆ្នាំ");
+
+            nameParts.add(age);
+            labelled.add((english ? "Age: " : "អាយុ៖ ") + age);
         }
 
         if (filters.statusId() != null) {
-            parts.add(lookup(
+            String status = lookup(
                     "SELECT label_km, label_en FROM member_statuses WHERE id = :id",
                     filters.statusId(),
                     english
-            ));
+            );
+
+            if (!status.isBlank()) {
+                nameParts.add(status);
+                labelled.add((english ? "Status: " : "ស្ថានភាព៖ ") + status);
+            }
         }
 
-        parts.removeIf(part -> part == null || part.isBlank());
-
-        String title = english ? "Member report" : "របាយការណ៍សមាជិក";
-        String scope = parts.isEmpty()
+        String reportName = english ? "Member report" : "របាយការណ៍សមាជិក";
+        String heading = nameParts.isEmpty()
+                ? reportName
+                : reportName + " - " + String.join(" - ", nameParts);
+        String filterLine = labelled.isEmpty()
                 ? (english ? "All members" : "សមាជិកទាំងអស់")
-                : String.join(" - ", parts);
+                : String.join("   |   ", labelled);
 
         String generated = generatedLine(SecurityUtil.getCurrentUser(), english);
 
         return new ExcelFile(
-                workbook(table, title, scope, generated, english),
-                fileName(title, parts)
+                workbook(table, heading, filterLine, generated, english),
+                fileName(reportName, nameParts)
         );
+    }
+
+    /*
+     * The branch pick as words: a whole level reads "កម្រិតថ្នាក់ខេត្ត
+     * សាខាកំពត និងអនុសាខា", a plain branch just "សាខាកំពត".
+     */
+    private String areaName(Filters filters, boolean english) {
+        List<String[]> rows = jdbc.query(
+                "SELECT name_km, name_en, branch_level_id FROM branches WHERE id = :id",
+                new MapSqlParameterSource("id", filters.areaBranchId()),
+                (rs, rowNum) -> new String[]{
+                        pick(english, rs.getString(1), rs.getString(2)),
+                        String.valueOf(rs.getShort(3))
+                }
+        );
+
+        if (rows.isEmpty()) {
+            return "";
+        }
+
+        String name = rows.get(0)[0];
+        short level = Short.parseShort(rows.get(0)[1]);
+        boolean wholeLevel = "level".equalsIgnoreCase(filters.areaMode());
+
+        if (wholeLevel && level == 1) {
+            return english
+                    ? "Province level: " + name + " branch and sub-branches"
+                    : "កម្រិតថ្នាក់ខេត្ត សាខា" + name + " និងអនុសាខា";
+        }
+
+        if (wholeLevel && level == 2) {
+            return english
+                    ? "District level: " + name + " branch and sub-branches"
+                    : "កម្រិតថ្នាក់ស្រុក សាខា" + name + " និងអនុសាខា";
+        }
+
+        return english ? name + " branch" : "សាខា" + name;
     }
 
     private byte[] workbook(
             MemberTable table,
-            String title,
-            String scope,
+            String heading,
+            String filterLine,
             String generated,
             boolean english
     ) {
         String[] headers = english
-                ? new String[]{"No.", "Name", "Branch", "Position", "Date of birth", "Phone"}
-                : new String[]{"ល.រ", "ឈ្មោះ", "សាខា", "តួនាទី", "ថ្ងៃខែឆ្នាំកំណើត", "លេខទូរស័ព្ទ"};
+                ? new String[]{"No.", "Name", "Gender", "Branch", "Position", "Date of birth", "Phone"}
+                : new String[]{"ល.រ", "ឈ្មោះ", "ភេទ", "សាខា", "តួនាទី", "ថ្ងៃខែឆ្នាំកំណើត", "លេខទូរស័ព្ទ"};
 
         DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
             XSSFSheet sheet = workbook.createSheet(english ? "Members" : "សមាជិក");
 
-            XSSFFont bold = workbook.createFont();
-            bold.setBold(true);
+            XSSFFont titleFont = font(workbook, TITLE_FONT, 15, false, false, NAVY);
+            XSSFFont lineFont = font(workbook, BODY_FONT, 11, false, false, MUTED);
+            XSSFFont headFont = font(workbook, BODY_FONT, 12, true, false, NAVY);
+            XSSFFont bodyFont = font(workbook, BODY_FONT, 12, false, false, null);
+            XSSFFont totalFont = font(workbook, BODY_FONT, 12, true, false, NAVY);
+            XSSFFont noteFont = font(workbook, BODY_FONT, 11, false, true, MUTED);
 
-            XSSFFont heading = workbook.createFont();
-            heading.setBold(true);
-            heading.setFontHeightInPoints((short) 14);
-
-            XSSFFont italic = workbook.createFont();
-            italic.setItalic(true);
-
-            CellStyle titleStyle = workbook.createCellStyle();
-            titleStyle.setFont(heading);
-
-            CellStyle headerStyle = workbook.createCellStyle();
-            headerStyle.setFont(bold);
-            headerStyle.setAlignment(HorizontalAlignment.CENTER);
-            headerStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            headerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
-            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            borders(headerStyle);
-
-            CellStyle textStyle = workbook.createCellStyle();
-            textStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            borders(textStyle);
-
-            CellStyle centreStyle = workbook.createCellStyle();
-            centreStyle.setAlignment(HorizontalAlignment.CENTER);
-            centreStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            borders(centreStyle);
-
-            CellStyle totalStyle = workbook.createCellStyle();
-            totalStyle.setFont(bold);
-            totalStyle.setAlignment(HorizontalAlignment.CENTER);
-            totalStyle.setVerticalAlignment(VerticalAlignment.CENTER);
-            totalStyle.setFillForegroundColor(IndexedColors.LIGHT_YELLOW.getIndex());
-            totalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            borders(totalStyle);
-
-            CellStyle noteStyle = workbook.createCellStyle();
-            noteStyle.setFont(italic);
+            XSSFCellStyle titleStyle = style(workbook, titleFont, HorizontalAlignment.CENTER, null, false);
+            XSSFCellStyle lineStyle = style(workbook, lineFont, HorizontalAlignment.CENTER, null, false);
+            XSSFCellStyle headerStyle = style(workbook, headFont, HorizontalAlignment.CENTER, SKY, true);
+            XSSFCellStyle textStyle = style(workbook, bodyFont, HorizontalAlignment.LEFT, null, true);
+            XSSFCellStyle centreStyle = style(workbook, bodyFont, HorizontalAlignment.CENTER, null, true);
+            XSSFCellStyle textPale = style(workbook, bodyFont, HorizontalAlignment.LEFT, SKY_PALE, true);
+            XSSFCellStyle centrePale = style(workbook, bodyFont, HorizontalAlignment.CENTER, SKY_PALE, true);
+            XSSFCellStyle totalStyle = style(workbook, totalFont, HorizontalAlignment.CENTER, SKY_TOTAL, true);
+            XSSFCellStyle noteStyle = style(workbook, noteFont, HorizontalAlignment.LEFT, null, false);
 
             int last = headers.length - 1;
             int rowIndex = 0;
 
-            org.apache.poi.ss.usermodel.Row titleRow = sheet.createRow(rowIndex++);
-            put(titleRow, 0, title, titleStyle);
-            sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, last));
+            org.apache.poi.ss.usermodel.Row titleRow = sheet.createRow(rowIndex);
+            titleRow.setHeightInPoints(34);
+            put(titleRow, 0, heading, titleStyle);
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, last));
+            rowIndex++;
 
-            org.apache.poi.ss.usermodel.Row scopeRow = sheet.createRow(rowIndex++);
-            put(scopeRow, 0, scope, null);
-            sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, last));
+            org.apache.poi.ss.usermodel.Row lineRow = sheet.createRow(rowIndex);
+            lineRow.setHeightInPoints(22);
+            put(lineRow, 0, filterLine, lineStyle);
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, last));
+            rowIndex++;
 
             rowIndex++; // a blank line before the table
 
-            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(rowIndex++);
-            headerRow.setHeightInPoints(24);
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(rowIndex);
+            headerRow.setHeightInPoints(30);
 
             for (int column = 0; column < headers.length; column++) {
                 put(headerRow, column, headers[column], headerStyle);
             }
 
+            int headerIndex = rowIndex;
+            rowIndex++;
+
             int number = 1;
 
             for (Row row : table.items()) {
-                org.apache.poi.ss.usermodel.Row line = sheet.createRow(rowIndex++);
+                boolean pale = number % 2 == 0;
+                XSSFCellStyle text = pale ? textPale : textStyle;
+                XSSFCellStyle centre = pale ? centrePale : centreStyle;
 
-                put(line, 0, number++, centreStyle);
-                put(line, 1, pick(english, row.nameKm(), row.nameEn()), textStyle);
-                put(line, 2, pick(english, row.branchNameKm(), row.branchNameEn()), textStyle);
-                put(line, 3, pick(english, row.positionKm(), row.positionEn()), textStyle);
-                put(line, 4, row.dateOfBirth() == null ? "-" : row.dateOfBirth().format(dateFormat), centreStyle);
-                put(line, 5, row.phone() == null || row.phone().isBlank() ? "-" : row.phone(), centreStyle);
+                org.apache.poi.ss.usermodel.Row line = sheet.createRow(rowIndex++);
+                line.setHeightInPoints(24);
+
+                put(line, 0, number++, centre);
+                put(line, 1, pick(english, row.nameKm(), row.nameEn()), text);
+                put(line, 2, row.gender() == null ? "-" : genderName(row.gender(), english), centre);
+                put(line, 3, pick(english, row.branchNameKm(), row.branchNameEn()), text);
+                put(line, 4, pick(english, row.positionKm(), row.positionEn()), text);
+                put(line, 5, row.dateOfBirth() == null ? "-" : row.dateOfBirth().format(dateFormat), centre);
+                put(line, 6, row.phone() == null || row.phone().isBlank() ? "-" : row.phone(), centre);
             }
 
             Totals totals = table.totals();
-            org.apache.poi.ss.usermodel.Row total = sheet.createRow(rowIndex++);
+            org.apache.poi.ss.usermodel.Row total = sheet.createRow(rowIndex);
+            total.setHeightInPoints(28);
 
-            put(total, 0, "", totalStyle);
-            put(total, 1, (english ? "Total: " : "សរុប: ") + totals.members()
+            put(total, 0, (english ? "Total: " : "សរុប៖ ") + totals.members()
                     + (english ? " members" : " នាក់"), totalStyle);
-            put(total, 2, (english ? "Female " : "ស្រី ") + totals.female()
+            put(total, 1, "", totalStyle);
+            put(total, 2, "", totalStyle);
+            put(total, 3, (english ? "Female " : "ស្រី ") + totals.female()
                     + " / " + totals.members(), totalStyle);
-            put(total, 3, (english ? "On voter list " : "មានឈ្មោះបោះឆ្នោត ") + totals.canElect()
+            put(total, 4, (english ? "On voter list " : "មានឈ្មោះបោះឆ្នោត ") + totals.canElect()
                     + " / " + totals.members(), totalStyle);
-            put(total, 4, (english ? "Under 18 " : "ក្រោម ១៨ ឆ្នាំ ") + totals.under18()
+            put(total, 5, (english ? "Under 18 " : "ក្រោម ១៨ ឆ្នាំ ") + totals.under18()
                     + " / " + totals.members(), totalStyle);
-            put(total, 5, "", totalStyle);
+            put(total, 6, "", totalStyle);
+            sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, 2));
+            rowIndex++;
 
             rowIndex++; // a blank line before who generated it
 
             org.apache.poi.ss.usermodel.Row note = sheet.createRow(rowIndex);
+            note.setHeightInPoints(22);
             put(note, 0, generated, noteStyle);
             sheet.addMergedRegion(new CellRangeAddress(rowIndex, rowIndex, 0, last));
 
-            int[] widths = {8, 30, 28, 24, 20, 18};
+            int[] widths = {7, 30, 11, 28, 24, 22, 18};
 
             for (int column = 0; column < widths.length; column++) {
                 sheet.setColumnWidth(column, widths[column] * 256);
             }
+
+            // The header stays in view, and it prints on one page width.
+            sheet.createFreezePane(0, headerIndex + 1);
+            sheet.setFitToPage(true);
+            sheet.getPrintSetup().setFitWidth((short) 1);
+            sheet.getPrintSetup().setFitHeight((short) 0);
+            sheet.getPrintSetup().setLandscape(true);
+            sheet.setDisplayGridlines(false);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             workbook.write(out);
@@ -526,6 +603,63 @@ public class MemberTableReportService {
                     HttpStatus.INTERNAL_SERVER_ERROR
             );
         }
+    }
+
+    private static XSSFFont font(
+            XSSFWorkbook workbook,
+            String name,
+            int size,
+            boolean bold,
+            boolean italic,
+            byte[] colour
+    ) {
+        XSSFFont font = workbook.createFont();
+
+        font.setFontName(name);
+        font.setFontHeightInPoints((short) size);
+        font.setBold(bold);
+        font.setItalic(italic);
+
+        if (colour != null) {
+            font.setColor(new XSSFColor(colour, null));
+        }
+
+        return font;
+    }
+
+    private static XSSFCellStyle style(
+            XSSFWorkbook workbook,
+            XSSFFont font,
+            HorizontalAlignment alignment,
+            byte[] fill,
+            boolean bordered
+    ) {
+        XSSFCellStyle style = workbook.createCellStyle();
+
+        style.setFont(font);
+        style.setAlignment(alignment);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(bordered);
+
+        if (fill != null) {
+            style.setFillForegroundColor(new XSSFColor(fill, null));
+            style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        }
+
+        if (bordered) {
+            XSSFColor grid = new XSSFColor(GRID, null);
+
+            style.setBorderTop(BorderStyle.THIN);
+            style.setBorderBottom(BorderStyle.THIN);
+            style.setBorderLeft(BorderStyle.THIN);
+            style.setBorderRight(BorderStyle.THIN);
+            style.setTopBorderColor(grid);
+            style.setBottomBorderColor(grid);
+            style.setLeftBorderColor(grid);
+            style.setRightBorderColor(grid);
+        }
+
+        return style;
     }
 
     private static String pick(boolean english, String km, String en) {
