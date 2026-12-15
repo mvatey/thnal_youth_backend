@@ -137,6 +137,38 @@ public class ReportController {
         );
     }
 
+    // The same table as an Excel file, named after the filters, with who
+    // generated it and when at the end.
+    @GetMapping("/branches/table/download")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ResponseEntity<byte[]> branchTableDownload(
+            @RequestParam(required = false) Short levelId,
+            @RequestParam(required = false) Short provinceId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false, defaultValue = "km") String lang
+    ) {
+        BranchTableReportService.ExcelFile file =
+                branchTableReportService.download(
+                        levelId,
+                        provinceId,
+                        districtId,
+                        communeId,
+                        lang
+                );
+
+        return ResponseEntity.ok()
+                .contentType(XLSX)
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(file.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString()
+                )
+                .body(file.content());
+    }
+
     @GetMapping("/member-register")
     @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
     public ResponseEntity<byte[]> memberRegister(
