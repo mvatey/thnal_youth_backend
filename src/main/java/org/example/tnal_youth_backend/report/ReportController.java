@@ -126,14 +126,16 @@ public class ReportController {
             @RequestParam(required = false) Short levelId,
             @RequestParam(required = false) Short provinceId,
             @RequestParam(required = false) Integer districtId,
-            @RequestParam(required = false) Integer communeId
+            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) String search
     ) {
         return ApiResponse.ok(
                 branchTableReportService.build(
                         levelId,
                         provinceId,
                         districtId,
-                        communeId
+                        communeId,
+                        search
                 )
         );
     }
@@ -147,6 +149,7 @@ public class ReportController {
             @RequestParam(required = false) Short provinceId,
             @RequestParam(required = false) Integer districtId,
             @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) String search,
             @RequestParam(required = false, defaultValue = "km") String lang
     ) {
         BranchTableReportService.ExcelFile file =
@@ -155,6 +158,7 @@ public class ReportController {
                         provinceId,
                         districtId,
                         communeId,
+                        search,
                         lang
                 );
 

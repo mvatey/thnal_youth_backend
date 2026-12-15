@@ -127,8 +127,6 @@ public class MemberTableReportService {
                   CAST(:search AS text) IS NULL
                   OR LOWER(m.full_name_km) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
                   OR LOWER(COALESCE(m.full_name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
-                  OR LOWER(COALESCE(m.member_no, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
-                  OR LOWER(COALESCE(m.phone, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
               )
               AND (CAST(:positionId AS integer) IS NULL
                    OR pos.id = CAST(:positionId AS integer))
@@ -342,7 +340,7 @@ public class MemberTableReportService {
             String search = filters.search().trim();
 
             nameParts.add(search);
-            labelled.add((english ? "Search: " : "ស្វែងរក៖ ") + search);
+            labelled.add((english ? "Name: " : "ឈ្មោះ៖ ") + search);
         }
 
         if (filters.areaBranchId() != null) {

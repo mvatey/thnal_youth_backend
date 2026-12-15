@@ -27,7 +27,6 @@ import static org.example.tnal_youth_backend.report.ReportExcelSupport.generated
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.put;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHeaderRow;
 import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHeading;
-import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeSummary;
 
 import org.example.tnal_youth_backend.report.ReportExcelSupport.Styles;
 
@@ -113,6 +112,9 @@ public class BranchTableReportService {
                    OR b.district_id = CAST(:districtId AS integer))
               AND (CAST(:communeId AS integer) IS NULL
                    OR b.commune_id = CAST(:communeId AS integer))
+              AND (CAST(:search AS text) IS NULL
+                   OR LOWER(b.name_km) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
+                   OR LOWER(COALESCE(b.name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%')))
               %2$s
             ORDER BY b.branch_level_id,
                      b.province_id NULLS FIRST,
@@ -130,7 +132,8 @@ public class BranchTableReportService {
             Short levelId,
             Short provinceId,
             Integer districtId,
-            Integer communeId
+            Integer communeId,
+            String search
     ) {
         User user = SecurityUtil.getCurrentUser();
         UserRole role = viewerAccessService.effectiveReadRole(user);
@@ -139,7 +142,8 @@ public class BranchTableReportService {
                 .addValue("levelId", levelId)
                 .addValue("provinceId", provinceId)
                 .addValue("districtId", districtId)
-                .addValue("communeId", communeId);
+                .addValue("communeId", communeId)
+                .addValue("search", search == null || search.isBlank() ? null : search.trim());
 
         String scope = "";
 
@@ -217,15 +221,21 @@ public class BranchTableReportService {
             Short provinceId,
             Integer districtId,
             Integer communeId,
+            String search,
             String lang
     ) {
         boolean english = "en".equalsIgnoreCase(lang);
 
-        BranchTable table = build(levelId, provinceId, districtId, communeId);
+        BranchTable table = build(levelId, provinceId, districtId, communeId, search);
 
         // names label the file and the title; labelled is the filter line.
         List<String> names = new ArrayList<>();
         List<String> labelled = new ArrayList<>();
+
+        if (search != null && !search.isBlank()) {
+            names.add(search.trim());
+            labelled.add((english ? "Name: " : "ឈ្មោះ៖ ") + search.trim());
+        }
 
         if (levelId != null) {
             String level = levelName(levelId, english);
@@ -300,26 +310,22 @@ public class BranchTableReportService {
                 put(line, 6, answer(row.hasLocation(), yes, no), styles.centre(pale));
             }
 
+            // The total line holds each column's own figure.
             Totals totals = table.totals();
             String ofBranches = " / " + totals.branches();
 
-            writeSummary(
-                    sheet,
-                    styles,
-                    rowIndex,
-                    last,
-                    (english ? "Total branches: " : "សរុបសាខា៖ ") + totals.branches()
-                            + (english ? "" : " សាខា"),
-                    english ? "Summary" : "សង្ខេប",
-                    english ? "Total" : "ចំនួន",
-                    new String[][]{
-                            {english ? "Total members" : "សមាជិកសរុប", String.valueOf(totals.totalMembers())},
-                            {english ? "Female members" : "សមាជិកស្រី",
-                                    totals.femaleMembers() + " / " + totals.totalMembers()},
-                            {english ? "Registered by law" : "រត់ច្បាប់រួច", totals.legallyRegistered() + ofBranches},
-                            {english ? "Has a location" : "មានទីតាំង", totals.hasLocation() + ofBranches},
-                    }
-            );
+            org.apache.poi.ss.usermodel.Row total = sheet.createRow(rowIndex);
+            total.setHeightInPoints(28);
+
+            put(total, 0, (english ? "Total branches: " : "សរុបសាខា៖ ") + totals.branches()
+                    + (english ? "" : " សាខា"), styles.total);
+            put(total, 1, "", styles.total);
+            put(total, 2, "", styles.total);
+            put(total, 3, totals.totalMembers(), styles.total);
+            put(total, 4, totals.femaleMembers() + " / " + totals.totalMembers(), styles.total);
+            put(total, 5, totals.legallyRegistered() + ofBranches, styles.total);
+            put(total, 6, totals.hasLocation() + ofBranches, styles.total);
+            sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(rowIndex, rowIndex, 0, 2));
 
             finish(sheet, new int[]{8, 34, 26, 16, 12, 18, 16}, headerIndex);
 
