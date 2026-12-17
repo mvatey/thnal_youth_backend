@@ -335,10 +335,10 @@ public class BranchTableReportService {
         }
 
         return switch (levelId) {
-            case 1 -> english ? "Province branch" : "សាខារាជធានី/ខេត្ត";
-            case 2 -> english ? "District branch" : "អនុសាខាខណ្ឌ/ស្រុក";
-            case 3 -> english ? "Commune branch" : "អនុសាខាសង្កាត់/ឃុំ";
-            case 4 -> english ? "National" : "ថ្នាក់ជាតិ";
+            case 1 -> english ? "Province" : "រាជធានី/ខេត្ត";
+            case 2 -> english ? "District" : "ក្រុង/ស្រុក/ខណ្ឌ";
+            case 3 -> english ? "Commune" : "ឃុំ/សង្កាត់";
+            case 4 -> english ? "Country" : "ថ្នាក់ជាតិ";
             default -> "-";
         };
     }
