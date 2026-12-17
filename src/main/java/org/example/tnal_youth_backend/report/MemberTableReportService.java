@@ -288,6 +288,11 @@ public class MemberTableReportService {
         Object provinceId = picked.get(0)[1];
         Object districtId = picked.get(0)[2];
 
+        if (level == 4) {
+            // The country branch and everything under it is every branch.
+            return "";
+        }
+
         if (level == 1 && provinceId != null) {
             parameters.addValue("areaProvinceId", ((Number) provinceId).shortValue());
 

@@ -52,7 +52,9 @@ import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHead
  * - Administrators and viewers read every branch; a secretary or branch
  *   leader only their own.
  *
- * Every matching branch is returned, so the totals cover the whole filter and
+ * Only branches that have money in the filter are listed (income, or on the
+ * activity tab income or spending); a branch with nothing yet is left out.
+ * Every such branch is returned, so the totals cover the whole filter and
  * the screen pages the rows itself.
  */
 @Service
@@ -140,6 +142,8 @@ public class FinanceTableReportService {
             WHERE (CAST(:search AS text) IS NULL
                    OR LOWER(b.name_km) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
                    OR LOWER(COALESCE(b.name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%')))
+              AND (COALESCE(inc.khr, 0) > 0 OR COALESCE(inc.usd, 0) > 0 OR COALESCE(inc.total, 0) > 0
+                   OR COALESCE(ex.khr, 0) > 0 OR COALESCE(ex.usd, 0) > 0 OR COALESCE(ex.total, 0) > 0)
               %3$s
               %4$s
             ORDER BY b.branch_level_id,

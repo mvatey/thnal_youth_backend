@@ -65,6 +65,11 @@ final class ReportAreaFilter {
         Object provinceId = picked.get(0)[1];
         Object districtId = picked.get(0)[2];
 
+        if (level == 4) {
+            // The country branch and everything under it is every branch.
+            return "";
+        }
+
         if (level == 1 && provinceId != null) {
             parameters.addValue("areaProvinceId", ((Number) provinceId).shortValue());
 
@@ -110,6 +115,12 @@ final class ReportAreaFilter {
 
         String name = rows.get(0)[0];
         short level = Short.parseShort(rows.get(0)[1]);
+
+        if (wholeLevel(mode) && level == 4) {
+            return english
+                    ? "Country level: " + name + " branch and sub-branches"
+                    : "កម្រិតថ្នាក់ជាតិ សាខា" + name + " និងអនុសាខា";
+        }
 
         if (wholeLevel(mode) && level == 1) {
             return english
