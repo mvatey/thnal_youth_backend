@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.tnal_youth_backend.common.response.ApiResponse;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ActivityOption;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseList;
+import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.MyBranches;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PeopleList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PersonDetail;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.SaveRequest;
@@ -42,6 +43,13 @@ public class PersonalExpenseController {
     @PreAuthorize(READ_ACCESS)
     public ApiResponse<List<ActivityOption>> activities() {
         return ApiResponse.ok(service.activities());
+    }
+
+    // The branches the signed-in person may record an expense under.
+    @GetMapping("/branches")
+    @PreAuthorize(READ_ACCESS)
+    public ApiResponse<MyBranches> branches() {
+        return ApiResponse.ok(service.myBranches());
     }
 
     // The signed-in person's own expenses.
@@ -92,8 +100,9 @@ public class PersonalExpenseController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate to,
-            @RequestParam(required = false) String search
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long branchId
     ) {
-        return ApiResponse.ok(service.detail(userId, from, to, search));
+        return ApiResponse.ok(service.detail(userId, from, to, search, branchId));
     }
 }

@@ -2,6 +2,7 @@ package org.example.tnal_youth_backend.expense.repository;
 
 import lombok.RequiredArgsConstructor;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ActivityOption;
+import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.BranchOption;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseItem;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseRow;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.FileInfo;
@@ -43,7 +44,9 @@ public class PersonalExpenseRepository {
             Long userId,
             LocalDate from,
             LocalDate to,
-            String search
+            String search,
+            Collection<Long> branchIds,
+            Long branchId
     ) {
         String sql = """
                 SELECT e.id,
@@ -53,10 +56,16 @@ public class PersonalExpenseRepository {
                        e.activity_id,
                        a.title_km AS activity_title_km,
                        a.title_en AS activity_title_en,
-                       e.spent_on
+                       e.spent_on,
+                       e.branch_id,
+                       b.name_km AS branch_name_km,
+                       b.name_en AS branch_name_en
                 FROM personal_expenses e
                 LEFT JOIN activities a ON a.id = e.activity_id
+                LEFT JOIN branches b ON b.id = e.branch_id
                 WHERE e.user_id = :userId
+                  AND (:allBranches = TRUE OR e.branch_id IN (:branchIds))
+                  AND (CAST(:branchId AS bigint) IS NULL OR e.branch_id = CAST(:branchId AS bigint))
                   AND (CAST(:from AS date) IS NULL OR e.spent_on >= CAST(:from AS date))
                   AND (CAST(:to AS date) IS NULL OR e.spent_on <= CAST(:to AS date))
                   AND (
@@ -68,8 +77,18 @@ public class PersonalExpenseRepository {
                 ORDER BY e.spent_on DESC, e.id DESC
                 """;
 
+        boolean allBranches = branchIds == null;
+
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("userId", userId)
+                .addValue("allBranches", allBranches)
+                .addValue(
+                        "branchIds",
+                        allBranches || branchIds.isEmpty()
+                                ? List.of(NO_BRANCH)
+                                : branchIds
+                )
+                .addValue("branchId", branchId)
                 .addValue("from", from == null ? null : Date.valueOf(from))
                 .addValue("to", to == null ? null : Date.valueOf(to))
                 .addValue("search", search);
@@ -86,7 +105,10 @@ public class PersonalExpenseRepository {
                     (Long) rs.getObject("activity_id", Long.class),
                     rs.getString("activity_title_km"),
                     rs.getString("activity_title_en"),
-                    rs.getDate("spent_on").toLocalDate()
+                    rs.getDate("spent_on").toLocalDate(),
+                    (Long) rs.getObject("branch_id", Long.class),
+                    rs.getString("branch_name_km"),
+                    rs.getString("branch_name_en")
             };
             rows.add(row);
             ids.add((Long) row[0]);
@@ -109,6 +131,9 @@ public class PersonalExpenseRepository {
                     (String) r[5],
                     (String) r[6],
                     (LocalDate) r[7],
+                    (Long) r[8],
+                    (String) r[9],
+                    (String) r[10],
                     filesByExpense.getOrDefault(id, List.of())
             ));
         }
@@ -169,6 +194,7 @@ public class PersonalExpenseRepository {
                 SELECT u.id,
                        u.full_name_km,
                        u.full_name_en,
+                       e.branch_id,
                        b.name_km AS branch_name_km,
                        b.name_en AS branch_name_en,
                        COALESCE(SUM(e.amount_khr), 0) AS total_khr,
@@ -176,12 +202,11 @@ public class PersonalExpenseRepository {
                        COUNT(e.id) AS expense_count
                 FROM personal_expenses e
                 JOIN users u ON u.id = e.user_id
-                LEFT JOIN members m ON m.id = u.member_id
-                LEFT JOIN branches b ON b.id = COALESCE(u.branch_id, m.branch_id)
+                LEFT JOIN branches b ON b.id = e.branch_id
                 WHERE u.status <> 'DELETED'
                   AND (
                       :allBranches = TRUE
-                      OR COALESCE(u.branch_id, m.branch_id) IN (:branchIds)
+                      OR e.branch_id IN (:branchIds)
                   )
                   AND (CAST(:from AS date) IS NULL OR e.spent_on >= CAST(:from AS date))
                   AND (CAST(:to AS date) IS NULL OR e.spent_on <= CAST(:to AS date))
@@ -193,8 +218,8 @@ public class PersonalExpenseRepository {
                       OR b.name_en ILIKE CAST(:search AS text)
                   )
                 GROUP BY u.id, u.full_name_km, u.full_name_en,
-                         b.name_km, b.name_en
-                ORDER BY u.full_name_km, u.id
+                         e.branch_id, b.name_km, b.name_en
+                ORDER BY u.full_name_km, u.id, b.name_km
                 """;
 
         boolean all = branchIds == null;
@@ -215,6 +240,7 @@ public class PersonalExpenseRepository {
                 rs.getLong("id"),
                 rs.getString("full_name_km"),
                 rs.getString("full_name_en"),
+                (Long) rs.getObject("branch_id", Long.class),
                 rs.getString("branch_name_km"),
                 rs.getString("branch_name_en"),
                 rs.getBigDecimal("total_khr"),
@@ -263,6 +289,74 @@ public class PersonalExpenseRepository {
             String branchNameKm,
             String branchNameEn
     ) {
+    }
+
+    /** The branches an expense can be recorded under, by name. */
+    public List<BranchOption> findBranchOptions(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+
+        return jdbc.query(
+                """
+                SELECT id, name_km, name_en
+                FROM branches
+                WHERE id IN (:ids)
+                ORDER BY name_km, id
+                """,
+                new MapSqlParameterSource("ids", ids),
+                (rs, rowNum) -> new BranchOption(
+                        rs.getLong("id"),
+                        rs.getString("name_km"),
+                        rs.getString("name_en")
+                )
+        );
+    }
+
+    public Optional<BranchOption> findBranch(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+
+        return findBranchOptions(List.of(id)).stream().findFirst();
+    }
+
+    /** The branch an owned expense is recorded under now, for re-saves. */
+    public Optional<Long> currentBranchId(Long userId, Long expenseId) {
+        List<Long> found = jdbc.query(
+                """
+                SELECT branch_id FROM personal_expenses
+                WHERE id = :id AND user_id = :userId
+                  AND branch_id IS NOT NULL
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", expenseId)
+                        .addValue("userId", userId),
+                (rs, rowNum) -> rs.getLong("branch_id")
+        );
+
+        return found.stream().findFirst();
+    }
+
+    /** Whether the person has an expense under any of these branches. */
+    public boolean hasExpenseInBranches(Long userId, Collection<Long> branchIds) {
+        if (branchIds == null || branchIds.isEmpty()) {
+            return false;
+        }
+
+        Integer count = jdbc.queryForObject(
+                """
+                SELECT COUNT(*) FROM personal_expenses
+                WHERE user_id = :userId
+                  AND branch_id IN (:branchIds)
+                """,
+                new MapSqlParameterSource()
+                        .addValue("userId", userId)
+                        .addValue("branchIds", branchIds),
+                Integer.class
+        );
+
+        return count != null && count > 0;
     }
 
     /**
@@ -360,10 +454,10 @@ public class PersonalExpenseRepository {
         String sql = """
                 INSERT INTO personal_expenses
                     (user_id, name, amount_khr, amount_usd,
-                     activity_id, spent_on)
+                     activity_id, spent_on, branch_id)
                 VALUES
                     (:userId, :name, :amountKhr, :amountUsd,
-                     :activityId, :spentOn)
+                     :activityId, :spentOn, :branchId)
                 RETURNING id
                 """;
 
@@ -383,6 +477,7 @@ public class PersonalExpenseRepository {
                     amount_usd = :amountUsd,
                     activity_id = :activityId,
                     spent_on = :spentOn,
+                    branch_id = :branchId,
                     updated_at = NOW()
                 WHERE id = :id
                   AND user_id = :userId
@@ -405,6 +500,7 @@ public class PersonalExpenseRepository {
                 .addValue("amountKhr", row.amountKhr())
                 .addValue("amountUsd", row.amountUsd())
                 .addValue("activityId", row.activityId())
+                .addValue("branchId", row.branchId())
                 .addValue("spentOn", Date.valueOf(row.spentOn()));
     }
 

@@ -6,9 +6,11 @@ import org.example.tnal_youth_backend.authentication.model.enums.UserRole;
 import org.example.tnal_youth_backend.authentication.security.SecurityUtil;
 import org.example.tnal_youth_backend.common.exception.BusinessException;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ActivityOption;
+import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.BranchOption;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseItem;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.ExpenseRow;
+import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.MyBranches;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PeopleList;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PersonDetail;
 import org.example.tnal_youth_backend.expense.dto.PersonalExpenseDtos.PersonRow;
@@ -61,6 +63,33 @@ public class PersonalExpenseService {
         );
     }
 
+    /**
+     * The branches the signed-in person may record an expense under (their own
+     * branches), and the one a new expense starts on.
+     */
+    @Transactional(readOnly = true)
+    public MyBranches myBranches() {
+        User user = SecurityUtil.getCurrentUser();
+        Set<Long> allowed = activityScope(user).branchIds();
+
+        List<BranchOption> options = repository.findBranchOptions(allowed);
+
+        return new MyBranches(options, defaultBranch(user.getId(), allowed));
+    }
+
+    /** The home branch when it is one of the allowed ones, else the first of them. */
+    private Long defaultBranch(Long userId, Set<Long> allowed) {
+        Long home = repository.findPerson(userId)
+                .map(PersonHeader::branchId)
+                .orElse(null);
+
+        if (home != null && (allowed.isEmpty() || allowed.contains(home))) {
+            return home;
+        }
+
+        return allowed.stream().sorted().findFirst().orElse(home);
+    }
+
     // ----------------------------------------------------------------
     // Reading
     // ----------------------------------------------------------------
@@ -70,7 +99,7 @@ public class PersonalExpenseService {
     public ExpenseList mine(LocalDate from, LocalDate to, String search) {
         User user = SecurityUtil.getCurrentUser();
 
-        return list(user.getId(), from, to, search);
+        return list(user.getId(), from, to, search, null, null);
     }
 
     /** Everyone in scope who has at least one expense in the date range. */
@@ -99,13 +128,18 @@ public class PersonalExpenseService {
         return new PeopleList(rows, new Totals(khr, usd, count));
     }
 
-    /** One person's expenses, read-only, for an admin / leader / secretary. */
+    /**
+     * One person's expenses, read-only, for an admin / leader / secretary. A
+     * leader or secretary sees only what is recorded under their own branches;
+     * branchId narrows it to one branch.
+     */
     @Transactional(readOnly = true)
     public PersonDetail detail(
             Long userId,
             LocalDate from,
             LocalDate to,
-            String search
+            String search,
+            Long branchId
     ) {
         User user = SecurityUtil.getCurrentUser();
 
@@ -115,27 +149,45 @@ public class PersonalExpenseService {
                         "This person was not found"
                 ));
 
+        Set<Long> limit = null;
+
         if (!user.getId().equals(userId)) {
             Scope scope = peopleScope(user);
 
-            if (!scope.all()
-                    && (person.branchId() == null
-                    || !scope.branchIds().contains(person.branchId()))) {
-                throw new BusinessException(
-                        "FORBIDDEN",
-                        "You cannot view this person's expenses"
-                );
+            if (!scope.all()) {
+                if ((branchId != null && !scope.branchIds().contains(branchId))
+                        || !repository.hasExpenseInBranches(userId, scope.branchIds())) {
+                    throw new BusinessException(
+                            "FORBIDDEN",
+                            "You cannot view this person's expenses"
+                    );
+                }
+
+                limit = scope.branchIds();
             }
         }
 
-        ExpenseList list = list(userId, from, to, search);
+        ExpenseList list = list(userId, from, to, search, limit, branchId);
+
+        // The header shows the branch asked for, else the person's own.
+        String branchNameKm = person.branchNameKm();
+        String branchNameEn = person.branchNameEn();
+
+        if (branchId != null) {
+            BranchOption branch = repository.findBranch(branchId).orElse(null);
+
+            if (branch != null) {
+                branchNameKm = branch.nameKm();
+                branchNameEn = branch.nameEn();
+            }
+        }
 
         return new PersonDetail(
                 person.userId(),
                 person.nameKm(),
                 person.nameEn(),
-                person.branchNameKm(),
-                person.branchNameEn(),
+                branchNameKm,
+                branchNameEn,
                 list.items(),
                 list.totals()
         );
@@ -145,13 +197,17 @@ public class PersonalExpenseService {
             Long userId,
             LocalDate from,
             LocalDate to,
-            String search
+            String search,
+            Set<Long> branchIds,
+            Long branchId
     ) {
         List<ExpenseItem> items = repository.findForUser(
                 userId,
                 from,
                 to,
-                likePattern(search)
+                likePattern(search),
+                branchIds,
+                branchId
         );
 
         BigDecimal khr = BigDecimal.ZERO;
@@ -209,6 +265,7 @@ public class PersonalExpenseService {
         }
 
         Scope scope = activityScope(user);
+        Long fallbackBranch = defaultBranch(userId, scope.branchIds());
 
         int saved = 0;
 
@@ -222,6 +279,7 @@ public class PersonalExpenseService {
                     money(row.amountUsd()),
                     row.activityId(),
                     row.spentOn(),
+                    resolveBranch(row, userId, scope, fallbackBranch),
                     row.fileIds()
             );
 
@@ -241,6 +299,36 @@ public class PersonalExpenseService {
         repository.deleteOwned(userId, deletedIds);
 
         return saved;
+    }
+
+    /**
+     * The branch an expense is recorded under: the one picked, which must be
+     * one of the person's own (or the one it already has), else the one it
+     * already has, else the usual one.
+     */
+    private Long resolveBranch(
+            ExpenseRow row,
+            Long userId,
+            Scope scope,
+            Long fallbackBranch
+    ) {
+        Long current = row.id() == null
+                ? null
+                : repository.currentBranchId(userId, row.id()).orElse(null);
+
+        if (row.branchId() == null) {
+            return current != null ? current : fallbackBranch;
+        }
+
+        if (row.branchId().equals(current)
+                || scope.branchIds().contains(row.branchId())) {
+            return row.branchId();
+        }
+
+        throw bad(
+                "EXPENSE_BRANCH_INVALID",
+                "You can only record an expense under one of your own branches"
+        );
     }
 
     private String validate(

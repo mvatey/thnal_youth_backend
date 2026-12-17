@@ -251,10 +251,8 @@ public class FileAccessService {
                     UNION ALL
                     SELECT 1 FROM personal_expense_files pf
                     JOIN personal_expenses pe ON pe.id = pf.expense_id
-                    JOIN users u ON u.id = pe.user_id
-                    LEFT JOIN members pm ON pm.id = u.member_id
                     WHERE pf.file_id = :fileId
-                      AND COALESCE(u.branch_id, pm.branch_id) IN (:branchIds)
+                      AND pe.branch_id IN (:branchIds)
                 )
                 """;
 

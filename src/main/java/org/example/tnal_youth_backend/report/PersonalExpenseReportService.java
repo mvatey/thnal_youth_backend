@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -41,7 +42,8 @@ import static org.example.tnal_youth_backend.report.ReportExcelSupport.writeHead
  * never converted into each other, as on the expense pages.
  *
  * - The date filter is the day each expense was spent.
- * - The branch pick is the branch the person belongs to.
+ * - Each expense belongs to the branch it was recorded under, so a person
+ *   with expenses under two branches has a row for each.
  * - An administrator or viewer reads everyone; a secretary or branch leader
  *   only the people of their own branches. This is the same reach as the
  *   people list on the personal-expense page.
@@ -63,6 +65,7 @@ public class PersonalExpenseReportService {
             Long userId,
             String nameKm,
             String nameEn,
+            Long branchId,
             String branchNameKm,
             String branchNameEn,
             long count,
@@ -89,6 +92,7 @@ public class PersonalExpenseReportService {
             SELECT u.id,
                    u.full_name_km,
                    u.full_name_en,
+                   e.branch_id,
                    b.name_km AS branch_name_km,
                    b.name_en AS branch_name_en,
                    COUNT(e.id) AS expense_count,
@@ -96,8 +100,7 @@ public class PersonalExpenseReportService {
                    COALESCE(SUM(e.amount_usd), 0) AS total_usd
             FROM personal_expenses e
             JOIN users u ON u.id = e.user_id
-            LEFT JOIN members m ON m.id = u.member_id
-            LEFT JOIN branches b ON b.id = COALESCE(u.branch_id, m.branch_id)
+            LEFT JOIN branches b ON b.id = e.branch_id
             WHERE u.status <> 'DELETED'
               AND (CAST(:dateFrom AS date) IS NULL OR e.spent_on >= CAST(:dateFrom AS date))
               AND (CAST(:dateTo AS date) IS NULL OR e.spent_on <= CAST(:dateTo AS date))
@@ -106,8 +109,8 @@ public class PersonalExpenseReportService {
                    OR LOWER(COALESCE(u.full_name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%')))
               %1$s
               %2$s
-            GROUP BY u.id, u.full_name_km, u.full_name_en, b.name_km, b.name_en
-            ORDER BY u.full_name_km, u.id
+            GROUP BY u.id, u.full_name_km, u.full_name_en, e.branch_id, b.name_km, b.name_en
+            ORDER BY u.full_name_km, u.id, b.name_km
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -156,6 +159,7 @@ public class PersonalExpenseReportService {
                         rs.getLong("id"),
                         rs.getString("full_name_km"),
                         rs.getString("full_name_en"),
+                        (Long) rs.getObject("branch_id", Long.class),
                         rs.getString("branch_name_km"),
                         rs.getString("branch_name_en"),
                         rs.getLong("expense_count"),
@@ -171,14 +175,16 @@ public class PersonalExpenseReportService {
         long count = 0;
         BigDecimal khr = BigDecimal.ZERO;
         BigDecimal usd = BigDecimal.ZERO;
+        Set<Long> people = new HashSet<>();
 
         for (Row row : rows) {
+            people.add(row.userId());
             count += row.count();
             khr = khr.add(row.totalKhr());
             usd = usd.add(row.totalUsd());
         }
 
-        return new Totals(rows.size(), count, khr, usd);
+        return new Totals(people.size(), count, khr, usd);
     }
 
     // ----------------------------------------------------------------

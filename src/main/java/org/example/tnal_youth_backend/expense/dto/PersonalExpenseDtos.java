@@ -43,7 +43,25 @@ public final class PersonalExpenseDtos {
             String activityTitleKm,
             String activityTitleEn,
             LocalDate spentOn,
+            Long branchId,
+            String branchNameKm,
+            String branchNameEn,
             List<FileInfo> files
+    ) {
+    }
+
+    /** A branch an expense can be recorded under. */
+    public record BranchOption(
+            Long id,
+            String nameKm,
+            String nameEn
+    ) {
+    }
+
+    /** The branches the signed-in person may record under, and the usual one. */
+    public record MyBranches(
+            List<BranchOption> items,
+            Long defaultId
     ) {
     }
 
@@ -61,11 +79,15 @@ public final class PersonalExpenseDtos {
     ) {
     }
 
-    /** One row of the people list: someone with at least one expense. */
+    /**
+     * One row of the people list: someone with at least one expense under a
+     * branch. A person with expenses under two branches has two rows.
+     */
     public record PersonRow(
             Long userId,
             String nameKm,
             String nameEn,
+            Long branchId,
             String branchNameKm,
             String branchNameEn,
             BigDecimal totalKhr,
@@ -106,6 +128,7 @@ public final class PersonalExpenseDtos {
             BigDecimal amountUsd,
             Long activityId,
             LocalDate spentOn,
+            Long branchId,
             List<Long> fileIds
     ) {
     }
