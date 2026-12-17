@@ -14,7 +14,10 @@ import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.example.tnal_youth_backend.authentication.model.entity.User;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -125,6 +128,14 @@ final class ReportExcelSupport {
         private final XSSFCellStyle centre;
         private final XSSFCellStyle textPale;
         private final XSSFCellStyle centrePale;
+        private final XSSFCellStyle usd;
+        private final XSSFCellStyle usdPale;
+        private final XSSFCellStyle khr;
+        private final XSSFCellStyle khrPale;
+
+        // The total line's figures keep the same number formats.
+        final XSSFCellStyle totalUsd;
+        final XSSFCellStyle totalKhr;
 
         Styles(XSSFWorkbook workbook) {
             XSSFFont titleFont = font(workbook, TITLE_FONT, 15, false, false, NAVY);
@@ -143,6 +154,22 @@ final class ReportExcelSupport {
             centre = style(workbook, bodyFont, HorizontalAlignment.CENTER, null, true);
             textPale = style(workbook, bodyFont, HorizontalAlignment.LEFT, SKY_PALE, true);
             centrePale = style(workbook, bodyFont, HorizontalAlignment.CENTER, SKY_PALE, true);
+
+            usd = money(workbook, bodyFont, null, "#,##0.00");
+            usdPale = money(workbook, bodyFont, SKY_PALE, "#,##0.00");
+            khr = money(workbook, bodyFont, null, "#,##0");
+            khrPale = money(workbook, bodyFont, SKY_PALE, "#,##0");
+            totalUsd = money(workbook, totalFont, SKY_TOTAL, "#,##0.00");
+            totalKhr = money(workbook, totalFont, SKY_TOTAL, "#,##0");
+        }
+
+        // Dollar and riel figures, right-aligned with thousands separators.
+        XSSFCellStyle usd(boolean pale) {
+            return pale ? usdPale : usd;
+        }
+
+        XSSFCellStyle khr(boolean pale) {
+            return pale ? khrPale : khr;
         }
 
         // Body cells; every second row takes the pale tint.
@@ -153,6 +180,19 @@ final class ReportExcelSupport {
         XSSFCellStyle centre(boolean pale) {
             return pale ? centrePale : centre;
         }
+    }
+
+    private static XSSFCellStyle money(
+            XSSFWorkbook workbook,
+            XSSFFont font,
+            byte[] fill,
+            String format
+    ) {
+        XSSFCellStyle style = style(workbook, font, HorizontalAlignment.RIGHT, fill, true);
+
+        style.setDataFormat(workbook.createDataFormat().getFormat(format));
+
+        return style;
     }
 
     private static XSSFFont font(
@@ -317,5 +357,62 @@ final class ReportExcelSupport {
         sheet.getPrintSetup().setFitWidth((short) 1);
         sheet.getPrintSetup().setFitHeight((short) 0);
         sheet.getPrintSetup().setLandscape(true);
+    }
+
+    // ----------------------------------------------------------------
+    // Small helpers the table reports share.
+    // ----------------------------------------------------------------
+
+    // The Khmer or English name, falling back to the other one.
+    static String pick(boolean english, String km, String en) {
+        String first = english ? en : km;
+        String second = english ? km : en;
+
+        if (first != null && !first.isBlank()) {
+            return first;
+        }
+
+        return second == null || second.isBlank() ? "" : second;
+    }
+
+    // A row's name in a small lookup table (the query selects km then en).
+    static String lookup(
+            NamedParameterJdbcTemplate jdbc,
+            String sql,
+            Number id,
+            boolean english
+    ) {
+        List<String> names = jdbc.query(
+                sql,
+                new MapSqlParameterSource("id", id),
+                (rs, rowNum) -> pick(english, rs.getString(1), rs.getString(2))
+        );
+
+        return names.isEmpty() ? "" : names.get(0);
+    }
+
+    // "From 01/12/2026 to 31/12/2026", or just one side; empty with neither.
+    static String dateRange(LocalDate from, LocalDate to, boolean english) {
+        DateTimeFormatter format = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+        if (from != null && to != null) {
+            return english
+                    ? "From " + from.format(format) + " to " + to.format(format)
+                    : "ចាប់ពី " + from.format(format) + " ដល់ " + to.format(format);
+        }
+
+        if (from != null) {
+            return (english ? "From " : "ចាប់ពី ") + from.format(format);
+        }
+
+        if (to != null) {
+            return (english ? "Until " : "រហូតដល់ ") + to.format(format);
+        }
+
+        return "";
+    }
+
+    static java.sql.Date sqlDate(LocalDate date) {
+        return date == null ? null : java.sql.Date.valueOf(date);
     }
 }

@@ -2,6 +2,7 @@ package org.example.tnal_youth_backend.report;
 
 import lombok.RequiredArgsConstructor;
 import org.example.tnal_youth_backend.common.response.ApiResponse;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 
@@ -37,6 +39,8 @@ public class ReportController {
     private final BranchReportService branchReportService;
     private final BranchTableReportService branchTableReportService;
     private final MemberTableReportService memberTableReportService;
+    private final FinanceTableReportService financeTableReportService;
+    private final ActivityTableReportService activityTableReportService;
 
     // The whole-country summary: administrators, and the central branch on
     // "all branches" (the service refuses anyone who does not read every
@@ -243,6 +247,108 @@ public class ReportController {
                                 .toString()
                 )
                 .body(file.content());
+    }
+
+    // The Report > Finance table: one row per branch for one kind of donation
+    // (kind = monthly | activity | sponsor), with the date range narrowing it.
+    @GetMapping("/finance/table")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ApiResponse<FinanceTableReportService.FinanceTable> financeTable(
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) Short levelId,
+            @RequestParam(required = false) Short provinceId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo
+    ) {
+        return ApiResponse.ok(
+                financeTableReportService.build(
+                        new FinanceTableReportService.Filters(
+                                kind, levelId, provinceId, districtId, communeId,
+                                search, dateFrom, dateTo
+                        )
+                )
+        );
+    }
+
+    @GetMapping("/finance/table/download")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ResponseEntity<byte[]> financeTableDownload(
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) Short levelId,
+            @RequestParam(required = false) Short provinceId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false, defaultValue = "km") String lang
+    ) {
+        FinanceTableReportService.ExcelFile file =
+                financeTableReportService.download(
+                        new FinanceTableReportService.Filters(
+                                kind, levelId, provinceId, districtId, communeId,
+                                search, dateFrom, dateTo
+                        ),
+                        lang
+                );
+
+        return excel(file.fileName(), file.content());
+    }
+
+    // The Report > Activities table: one row per activity.
+    @GetMapping("/activities/table")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ApiResponse<ActivityTableReportService.ActivityTable> activityTable(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer typeId,
+            @RequestParam(required = false) Integer sectorId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo
+    ) {
+        return ApiResponse.ok(
+                activityTableReportService.build(
+                        new ActivityTableReportService.Filters(
+                                search, typeId, sectorId, dateFrom, dateTo
+                        )
+                )
+        );
+    }
+
+    @GetMapping("/activities/table/download")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ResponseEntity<byte[]> activityTableDownload(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer typeId,
+            @RequestParam(required = false) Integer sectorId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false, defaultValue = "km") String lang
+    ) {
+        ActivityTableReportService.ExcelFile file =
+                activityTableReportService.download(
+                        new ActivityTableReportService.Filters(
+                                search, typeId, sectorId, dateFrom, dateTo
+                        ),
+                        lang
+                );
+
+        return excel(file.fileName(), file.content());
+    }
+
+    private static ResponseEntity<byte[]> excel(String fileName, byte[] content) {
+        return ResponseEntity.ok()
+                .contentType(XLSX)
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(fileName, StandardCharsets.UTF_8)
+                                .build()
+                                .toString()
+                )
+                .body(content);
     }
 
     @GetMapping("/member-register")
