@@ -40,6 +40,7 @@ public class ReportController {
     private final BranchTableReportService branchTableReportService;
     private final MemberTableReportService memberTableReportService;
     private final FinanceTableReportService financeTableReportService;
+    private final PersonalExpenseReportService personalExpenseReportService;
     private final ActivityTableReportService activityTableReportService;
 
     // The whole-country summary: administrators, and the central branch on
@@ -279,6 +280,46 @@ public class ReportController {
                         new FinanceTableReportService.Filters(
                                 kind, areaBranchId, areaMode,
                                 search, dateFrom, dateTo
+                        ),
+                        lang
+                );
+
+        return excel(file.fileName(), file.content());
+    }
+
+    // The Report > Finance "individual expense" table: one row per person.
+    @GetMapping("/finance/personal")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ApiResponse<PersonalExpenseReportService.PersonalExpenseTable> personalExpenseTable(
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo
+    ) {
+        return ApiResponse.ok(
+                personalExpenseReportService.build(
+                        new PersonalExpenseReportService.Filters(
+                                areaBranchId, areaMode, search, dateFrom, dateTo
+                        )
+                )
+        );
+    }
+
+    @GetMapping("/finance/personal/download")
+    @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
+    public ResponseEntity<byte[]> personalExpenseDownload(
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
+            @RequestParam(required = false, defaultValue = "km") String lang
+    ) {
+        PersonalExpenseReportService.ExcelFile file =
+                personalExpenseReportService.download(
+                        new PersonalExpenseReportService.Filters(
+                                areaBranchId, areaMode, search, dateFrom, dateTo
                         ),
                         lang
                 );
