@@ -127,18 +127,14 @@ public class ReportController {
     @GetMapping("/branches/table")
     @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
     public ApiResponse<BranchTableReportService.BranchTable> branchTable(
-            @RequestParam(required = false) Short levelId,
-            @RequestParam(required = false) Short provinceId,
-            @RequestParam(required = false) Integer districtId,
-            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) String search
     ) {
         return ApiResponse.ok(
                 branchTableReportService.build(
-                        levelId,
-                        provinceId,
-                        districtId,
-                        communeId,
+                        areaBranchId,
+                        areaMode,
                         search
                 )
         );
@@ -149,19 +145,15 @@ public class ReportController {
     @GetMapping("/branches/table/download")
     @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
     public ResponseEntity<byte[]> branchTableDownload(
-            @RequestParam(required = false) Short levelId,
-            @RequestParam(required = false) Short provinceId,
-            @RequestParam(required = false) Integer districtId,
-            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) String search,
             @RequestParam(required = false, defaultValue = "km") String lang
     ) {
         BranchTableReportService.ExcelFile file =
                 branchTableReportService.download(
-                        levelId,
-                        provinceId,
-                        districtId,
-                        communeId,
+                        areaBranchId,
+                        areaMode,
                         search,
                         lang
                 );
@@ -255,10 +247,8 @@ public class ReportController {
     @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
     public ApiResponse<FinanceTableReportService.FinanceTable> financeTable(
             @RequestParam(required = false) String kind,
-            @RequestParam(required = false) Short levelId,
-            @RequestParam(required = false) Short provinceId,
-            @RequestParam(required = false) Integer districtId,
-            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo
@@ -266,7 +256,7 @@ public class ReportController {
         return ApiResponse.ok(
                 financeTableReportService.build(
                         new FinanceTableReportService.Filters(
-                                kind, levelId, provinceId, districtId, communeId,
+                                kind, areaBranchId, areaMode,
                                 search, dateFrom, dateTo
                         )
                 )
@@ -277,10 +267,8 @@ public class ReportController {
     @PreAuthorize("hasAnyRole('ADMIN','SECRETARY','BRANCH_LEADER','VIEWER')")
     public ResponseEntity<byte[]> financeTableDownload(
             @RequestParam(required = false) String kind,
-            @RequestParam(required = false) Short levelId,
-            @RequestParam(required = false) Short provinceId,
-            @RequestParam(required = false) Integer districtId,
-            @RequestParam(required = false) Integer communeId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
@@ -289,7 +277,7 @@ public class ReportController {
         FinanceTableReportService.ExcelFile file =
                 financeTableReportService.download(
                         new FinanceTableReportService.Filters(
-                                kind, levelId, provinceId, districtId, communeId,
+                                kind, areaBranchId, areaMode,
                                 search, dateFrom, dateTo
                         ),
                         lang
@@ -305,13 +293,15 @@ public class ReportController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Integer typeId,
             @RequestParam(required = false) Integer sectorId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo
     ) {
         return ApiResponse.ok(
                 activityTableReportService.build(
                         new ActivityTableReportService.Filters(
-                                search, typeId, sectorId, dateFrom, dateTo
+                                search, typeId, sectorId, areaBranchId, areaMode, dateFrom, dateTo
                         )
                 )
         );
@@ -323,6 +313,8 @@ public class ReportController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Integer typeId,
             @RequestParam(required = false) Integer sectorId,
+            @RequestParam(required = false) Long areaBranchId,
+            @RequestParam(required = false) String areaMode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false, defaultValue = "km") String lang
@@ -330,7 +322,7 @@ public class ReportController {
         ActivityTableReportService.ExcelFile file =
                 activityTableReportService.download(
                         new ActivityTableReportService.Filters(
-                                search, typeId, sectorId, dateFrom, dateTo
+                                search, typeId, sectorId, areaBranchId, areaMode, dateFrom, dateTo
                         ),
                         lang
                 );

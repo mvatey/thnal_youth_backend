@@ -104,18 +104,11 @@ public class BranchTableReportService {
                     WHERE %1$s
                       AND m.gender = 'FEMALE') AS female_members
             FROM branches b
-            WHERE (CAST(:levelId AS smallint) IS NULL
-                   OR b.branch_level_id = CAST(:levelId AS smallint))
-              AND (CAST(:provinceId AS smallint) IS NULL
-                   OR b.province_id = CAST(:provinceId AS smallint))
-              AND (CAST(:districtId AS integer) IS NULL
-                   OR b.district_id = CAST(:districtId AS integer))
-              AND (CAST(:communeId AS integer) IS NULL
-                   OR b.commune_id = CAST(:communeId AS integer))
-              AND (CAST(:search AS text) IS NULL
+            WHERE (CAST(:search AS text) IS NULL
                    OR LOWER(b.name_km) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
                    OR LOWER(COALESCE(b.name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%')))
               %2$s
+              %3$s
             ORDER BY b.branch_level_id,
                      b.province_id NULLS FIRST,
                      b.district_id NULLS FIRST,
@@ -129,20 +122,14 @@ public class BranchTableReportService {
 
     @Transactional(readOnly = true)
     public BranchTable build(
-            Short levelId,
-            Short provinceId,
-            Integer districtId,
-            Integer communeId,
+            Long areaBranchId,
+            String areaMode,
             String search
     ) {
         User user = SecurityUtil.getCurrentUser();
         UserRole role = viewerAccessService.effectiveReadRole(user);
 
         MapSqlParameterSource parameters = new MapSqlParameterSource()
-                .addValue("levelId", levelId)
-                .addValue("provinceId", provinceId)
-                .addValue("districtId", districtId)
-                .addValue("communeId", communeId)
                 .addValue("search", search == null || search.isBlank() ? null : search.trim());
 
         String scope = "";
@@ -167,7 +154,8 @@ public class BranchTableReportService {
         }
 
         List<Row> rows = jdbc.query(
-                SQL.formatted(MEMBER_OF_BRANCH, scope),
+                SQL.formatted(MEMBER_OF_BRANCH, scope,
+                        ReportAreaFilter.sql(jdbc, areaBranchId, areaMode, parameters, "b")),
                 parameters,
                 (rs, rowNum) -> new Row(
                         rs.getLong("id"),
@@ -217,16 +205,14 @@ public class BranchTableReportService {
      */
     @Transactional(readOnly = true)
     public ExcelFile download(
-            Short levelId,
-            Short provinceId,
-            Integer districtId,
-            Integer communeId,
+            Long areaBranchId,
+            String areaMode,
             String search,
             String lang
     ) {
         boolean english = "en".equalsIgnoreCase(lang);
 
-        BranchTable table = build(levelId, provinceId, districtId, communeId, search);
+        BranchTable table = build(areaBranchId, areaMode, search);
 
         // names label the file and the title; labelled is the filter line.
         List<String> names = new ArrayList<>();
@@ -237,19 +223,12 @@ public class BranchTableReportService {
             labelled.add((english ? "Name: " : "ឈ្មោះ៖ ") + search.trim());
         }
 
-        if (levelId != null) {
-            String level = levelName(levelId, english);
+        String area = ReportAreaFilter.name(jdbc, areaBranchId, areaMode, english);
 
-            names.add(level);
-            labelled.add((english ? "Level: " : "កម្រិតសាខា៖ ") + level);
+        if (!area.isBlank()) {
+            names.add(area);
+            labelled.add((english ? "Branch: " : "សាខា៖ ") + area);
         }
-
-        addName(names, labelled, english ? "Province: " : "ខេត្ត/រាជធានី៖ ",
-                "provinces", provinceId, english);
-        addName(names, labelled, english ? "District: " : "ស្រុក/ខណ្ឌ៖ ",
-                "districts", districtId, english);
-        addName(names, labelled, english ? "Commune: " : "ឃុំ/សង្កាត់៖ ",
-                "communes", communeId, english);
 
         String reportName = english ? "Branch report" : "របាយការណ៍សាខា";
         String heading = names.isEmpty()
@@ -362,36 +341,5 @@ public class BranchTableReportService {
             case 4 -> english ? "National" : "ថ្នាក់ជាតិ";
             default -> "-";
         };
-    }
-
-    // Adds the name of the chosen province / district / commune, bare to the
-    // file name and labelled to the filter line.
-    private void addName(
-            List<String> names,
-            List<String> labelled,
-            String label,
-            String table,
-            Number id,
-            boolean english
-    ) {
-        if (id == null) {
-            return;
-        }
-
-        List<String> found = jdbc.query(
-                "SELECT name_km, name_en FROM " + table + " WHERE id = :id",
-                new MapSqlParameterSource("id", id),
-                (rs, rowNum) -> {
-                    String en = rs.getString("name_en");
-                    String km = rs.getString("name_km");
-
-                    return english && en != null && !en.isBlank() ? en : km;
-                }
-        );
-
-        if (!found.isEmpty() && found.get(0) != null) {
-            names.add(found.get(0));
-            labelled.add(label + found.get(0));
-        }
     }
 }

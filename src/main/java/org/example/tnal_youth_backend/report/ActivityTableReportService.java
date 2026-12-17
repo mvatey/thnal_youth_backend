@@ -60,6 +60,8 @@ public class ActivityTableReportService {
             String search,
             Integer typeId,
             Integer sectorId,
+            Long areaBranchId,
+            String areaMode,
             LocalDate dateFrom,
             LocalDate dateTo
     ) {
@@ -199,7 +201,8 @@ public class ActivityTableReportService {
         }
 
         List<Row> rows = jdbc.query(
-                SQL.formatted(scope),
+                SQL.formatted(scope + "\n" + ReportAreaFilter.sql(
+                        jdbc, filters.areaBranchId(), filters.areaMode(), parameters, "b")),
                 parameters,
                 (rs, rowNum) -> new Row(
                         rs.getLong("id"),
@@ -267,6 +270,13 @@ public class ActivityTableReportService {
         if (filters.search() != null && !filters.search().isBlank()) {
             names.add(filters.search().trim());
             labelled.add((english ? "Name: " : "ឈ្មោះ៖ ") + filters.search().trim());
+        }
+
+        String area = ReportAreaFilter.name(jdbc, filters.areaBranchId(), filters.areaMode(), english);
+
+        if (!area.isBlank()) {
+            names.add(area);
+            labelled.add((english ? "Branch: " : "សាខា៖ ") + area);
         }
 
         if (filters.typeId() != null) {

@@ -61,10 +61,8 @@ public class FinanceTableReportService {
 
     public record Filters(
             String kind,
-            Short levelId,
-            Short provinceId,
-            Integer districtId,
-            Integer communeId,
+            Long areaBranchId,
+            String areaMode,
             String search,
             LocalDate dateFrom,
             LocalDate dateTo
@@ -139,18 +137,11 @@ public class FinanceTableReportService {
             LEFT JOIN LATERAL (
                 %2$s
             ) ex ON TRUE
-            WHERE (CAST(:levelId AS smallint) IS NULL
-                   OR b.branch_level_id = CAST(:levelId AS smallint))
-              AND (CAST(:provinceId AS smallint) IS NULL
-                   OR b.province_id = CAST(:provinceId AS smallint))
-              AND (CAST(:districtId AS integer) IS NULL
-                   OR b.district_id = CAST(:districtId AS integer))
-              AND (CAST(:communeId AS integer) IS NULL
-                   OR b.commune_id = CAST(:communeId AS integer))
-              AND (CAST(:search AS text) IS NULL
+            WHERE (CAST(:search AS text) IS NULL
                    OR LOWER(b.name_km) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%'))
                    OR LOWER(COALESCE(b.name_en, '')) LIKE LOWER(CONCAT('%%', CAST(:search AS text), '%%')))
               %3$s
+              %4$s
             ORDER BY b.branch_level_id,
                      b.province_id NULLS FIRST,
                      b.district_id NULLS FIRST,
@@ -205,10 +196,6 @@ public class FinanceTableReportService {
 
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("donationCode", code)
-                .addValue("levelId", filters.levelId())
-                .addValue("provinceId", filters.provinceId())
-                .addValue("districtId", filters.districtId())
-                .addValue("communeId", filters.communeId())
                 .addValue("search", filters.search() == null || filters.search().isBlank()
                         ? null : filters.search().trim())
                 .addValue("dateFrom", sqlDate(filters.dateFrom()))
@@ -240,7 +227,8 @@ public class FinanceTableReportService {
         String owner = activity ? "da.branch_id = b.id" : "d.branch_id = b.id";
 
         List<Row> rows = jdbc.query(
-                SQL.formatted(owner, activity ? ACTIVITY_EXPENSES : NO_EXPENSES, scope),
+                SQL.formatted(owner, activity ? ACTIVITY_EXPENSES : NO_EXPENSES, scope,
+                        ReportAreaFilter.sql(jdbc, filters.areaBranchId(), filters.areaMode(), parameters, "b")),
                 parameters,
                 (rs, rowNum) -> {
                     BigDecimal incomeTotal = rs.getBigDecimal("income_total_usd");
@@ -331,19 +319,12 @@ public class FinanceTableReportService {
             labelled.add((english ? "Branch name: " : "ឈ្មោះសាខា៖ ") + filters.search().trim());
         }
 
-        if (filters.levelId() != null) {
-            String level = levelName(filters.levelId(), english);
+        String area = ReportAreaFilter.name(jdbc, filters.areaBranchId(), filters.areaMode(), english);
 
-            names.add(level);
-            labelled.add((english ? "Level: " : "កម្រិតសាខា៖ ") + level);
+        if (!area.isBlank()) {
+            names.add(area);
+            labelled.add((english ? "Branch: " : "សាខា៖ ") + area);
         }
-
-        addName(names, labelled, english ? "Province: " : "ខេត្ត/រាជធានី៖ ",
-                "provinces", filters.provinceId(), english);
-        addName(names, labelled, english ? "District: " : "ស្រុក/ខណ្ឌ៖ ",
-                "districts", filters.districtId(), english);
-        addName(names, labelled, english ? "Commune: " : "ឃុំ/សង្កាត់៖ ",
-                "communes", filters.communeId(), english);
 
         String range = dateRange(filters.dateFrom(), filters.dateTo(), english);
 
@@ -359,12 +340,13 @@ public class FinanceTableReportService {
         String generated = generatedLine(SecurityUtil.getCurrentUser(), english);
 
         return new ExcelFile(
-                workbook(table, heading, filterLine, generated, english),
+                workbook(filters, table, heading, filterLine, generated, english),
                 fileName(reportName, names)
         );
     }
 
     private byte[] workbook(
+            Filters filters,
             FinanceTable table,
             String heading,
             String filterLine,
@@ -373,10 +355,15 @@ public class FinanceTableReportService {
     ) {
         boolean expense = table.hasExpense();
 
+        boolean sponsor = "SPONSOR_DONATION".equals(donationCode(filters.kind()));
+        String countHeader = sponsor
+                ? (english ? "Sponsorships" : "ចំនួនឧបត្ថម្ភ")
+                : (english ? "Donations" : "ចំនួនវិភាគទាន");
+
         List<String> headers = new ArrayList<>(english
-                ? List.of("No.", "Branch name", "Branch level", "Donations",
+                ? List.of("No.", "Branch name", "Branch level", countHeader,
                 "Income (riel)", "Income ($)", "Total income ($)")
-                : List.of("ល.រ", "ឈ្មោះសាខា", "កម្រិតសាខា", "ចំនួនវិភាគទាន",
+                : List.of("ល.រ", "ឈ្មោះសាខា", "កម្រិតសាខា", countHeader,
                 "ចំណូល (រៀល)", "ចំណូល (ដុល្លារ)", "ចំណូលសរុប ($)"));
 
         if (expense) {
@@ -471,30 +458,5 @@ public class FinanceTableReportService {
             case 4 -> english ? "National" : "ថ្នាក់ជាតិ";
             default -> "-";
         };
-    }
-
-    // Adds the name of the chosen province / district / commune.
-    private void addName(
-            List<String> names,
-            List<String> labelled,
-            String label,
-            String table,
-            Number id,
-            boolean english
-    ) {
-        if (id == null) {
-            return;
-        }
-
-        List<String> found = jdbc.query(
-                "SELECT name_km, name_en FROM " + table + " WHERE id = :id",
-                new MapSqlParameterSource("id", id),
-                (rs, rowNum) -> pick(english, rs.getString("name_km"), rs.getString("name_en"))
-        );
-
-        if (!found.isEmpty() && !found.get(0).isBlank()) {
-            names.add(found.get(0));
-            labelled.add(label + found.get(0));
-        }
     }
 }

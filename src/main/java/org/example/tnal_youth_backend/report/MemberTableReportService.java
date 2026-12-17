@@ -344,7 +344,7 @@ public class MemberTableReportService {
         }
 
         if (filters.areaBranchId() != null) {
-            String area = areaName(filters, english);
+            String area = ReportAreaFilter.name(jdbc, filters.areaBranchId(), filters.areaMode(), english);
 
             if (!area.isBlank()) {
                 nameParts.add(area);
@@ -420,43 +420,6 @@ public class MemberTableReportService {
                 workbook(table, heading, filterLine, generated, english),
                 fileName(reportName, nameParts)
         );
-    }
-
-    /*
-     * The branch pick as words: a whole level reads "កម្រិតថ្នាក់ខេត្ត
-     * សាខាកំពត និងអនុសាខា", a plain branch just "សាខាកំពត".
-     */
-    private String areaName(Filters filters, boolean english) {
-        List<String[]> rows = jdbc.query(
-                "SELECT name_km, name_en, branch_level_id FROM branches WHERE id = :id",
-                new MapSqlParameterSource("id", filters.areaBranchId()),
-                (rs, rowNum) -> new String[]{
-                        pick(english, rs.getString(1), rs.getString(2)),
-                        String.valueOf(rs.getShort(3))
-                }
-        );
-
-        if (rows.isEmpty()) {
-            return "";
-        }
-
-        String name = rows.get(0)[0];
-        short level = Short.parseShort(rows.get(0)[1]);
-        boolean wholeLevel = "level".equalsIgnoreCase(filters.areaMode());
-
-        if (wholeLevel && level == 1) {
-            return english
-                    ? "Province level: " + name + " branch and sub-branches"
-                    : "កម្រិតថ្នាក់ខេត្ត សាខា" + name + " និងអនុសាខា";
-        }
-
-        if (wholeLevel && level == 2) {
-            return english
-                    ? "District level: " + name + " branch and sub-branches"
-                    : "កម្រិតថ្នាក់ស្រុក សាខា" + name + " និងអនុសាខា";
-        }
-
-        return english ? name + " branch" : "សាខា" + name;
     }
 
     private byte[] workbook(
