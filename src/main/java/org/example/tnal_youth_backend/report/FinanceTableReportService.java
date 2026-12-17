@@ -364,16 +364,21 @@ public class FinanceTableReportService {
                 ? (english ? "Sponsorships" : "ចំនួនឧបត្ថម្ភ")
                 : (english ? "Donations" : "ចំនួនវិភាគទាន");
 
+        // The activity-donation tab is a money-in / money-out summary: the
+        // dollar totals and the balance only. The other two tabs also show
+        // riel and dollars separately.
         List<String> headers = new ArrayList<>(english
-                ? List.of("No.", "Branch name", "Branch level", countHeader,
-                "Income (riel)", "Income ($)", "Total income ($)")
-                : List.of("ល.រ", "ឈ្មោះសាខា", "កម្រិតសាខា", countHeader,
-                "ចំណូល (រៀល)", "ចំណូល (ដុល្លារ)", "ចំណូលសរុប ($)"));
+                ? List.of("No.", "Branch name", "Branch level", countHeader)
+                : List.of("ល.រ", "ឈ្មោះសាខា", "កម្រិតសាខា", countHeader));
 
         if (expense) {
             headers.addAll(english
-                    ? List.of("Expend (riel)", "Expend ($)", "Total expend ($)", "Balance ($)")
-                    : List.of("ចំណាយ (រៀល)", "ចំណាយ (ដុល្លារ)", "ចំណាយសរុប ($)", "សមតុល្យ ($)"));
+                    ? List.of("Total income ($)", "Total expend ($)", "Balance ($)")
+                    : List.of("ចំណូលសរុប ($)", "ចំណាយសរុប ($)", "សមតុល្យ ($)"));
+        } else {
+            headers.addAll(english
+                    ? List.of("Income (riel)", "Income ($)", "Total income ($)")
+                    : List.of("ចំណូល (រៀល)", "ចំណូល (ដុល្លារ)", "ចំណូលសរុប ($)"));
         }
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
@@ -398,15 +403,15 @@ public class FinanceTableReportService {
                 put(line, 1, pick(english, row.nameKm(), row.nameEn()), styles.text(pale));
                 put(line, 2, levelName(row.levelId(), english), styles.centre(pale));
                 put(line, 3, row.donations(), styles.centre(pale));
-                put(line, 4, row.incomeKhr(), styles.khr(pale));
-                put(line, 5, row.incomeUsd(), styles.usd(pale));
-                put(line, 6, row.incomeTotalUsd(), styles.usd(pale));
 
                 if (expense) {
-                    put(line, 7, row.expenseKhr(), styles.khr(pale));
-                    put(line, 8, row.expenseUsd(), styles.usd(pale));
-                    put(line, 9, row.expenseTotalUsd(), styles.usd(pale));
-                    put(line, 10, row.balanceUsd(), styles.usd(pale));
+                    put(line, 4, row.incomeTotalUsd(), styles.usd(pale));
+                    put(line, 5, row.expenseTotalUsd(), styles.usd(pale));
+                    put(line, 6, row.balanceUsd(), styles.usd(pale));
+                } else {
+                    put(line, 4, row.incomeKhr(), styles.khr(pale));
+                    put(line, 5, row.incomeUsd(), styles.usd(pale));
+                    put(line, 6, row.incomeTotalUsd(), styles.usd(pale));
                 }
             }
 
@@ -418,21 +423,21 @@ public class FinanceTableReportService {
             put(total, 1, "", styles.total);
             put(total, 2, "", styles.total);
             put(total, 3, totals.donations(), styles.total);
-            put(total, 4, totals.incomeKhr(), styles.totalKhr);
-            put(total, 5, totals.incomeUsd(), styles.totalUsd);
-            put(total, 6, totals.incomeTotalUsd(), styles.totalUsd);
 
             if (expense) {
-                put(total, 7, totals.expenseKhr(), styles.totalKhr);
-                put(total, 8, totals.expenseUsd(), styles.totalUsd);
-                put(total, 9, totals.expenseTotalUsd(), styles.totalUsd);
-                put(total, 10, totals.balanceUsd(), styles.totalUsd);
+                put(total, 4, totals.incomeTotalUsd(), styles.totalUsd);
+                put(total, 5, totals.expenseTotalUsd(), styles.totalUsd);
+                put(total, 6, totals.balanceUsd(), styles.totalUsd);
+            } else {
+                put(total, 4, totals.incomeKhr(), styles.totalKhr);
+                put(total, 5, totals.incomeUsd(), styles.totalUsd);
+                put(total, 6, totals.incomeTotalUsd(), styles.totalUsd);
             }
 
             sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(rowIndex, rowIndex, 0, 2));
 
             int[] widths = expense
-                    ? new int[]{7, 32, 24, 14, 18, 16, 18, 18, 16, 18, 16}
+                    ? new int[]{7, 34, 26, 14, 20, 20, 18}
                     : new int[]{7, 34, 26, 14, 20, 18, 20};
 
             finish(sheet, widths, headerIndex);
