@@ -22,8 +22,8 @@ import java.util.List;
  * non-primary branch_staff row -- not in any leader list, no leader
  * permissions, yet the personal-info page showed a leader position.
  *
- * This moves the current holders along with the mapping, MEMBER <-> BRANCH_LEADER
- * only. Holders whose account is something else (SECRETARY, VIEWER, ADMIN)
+ * This moves the current holders along with the mapping, MEMBER -> BRANCH_LEADER
+ * only (promotion; demotion is done by hand). Holders whose account is something else (SECRETARY, VIEWER, ADMIN)
  * chose that role on their own and are left as they are, and so are other
  * mappings (SECRETARY, SECRETARY_REGIONAL, VIEWER), which need coverage or
  * scope data a position change can't supply.
@@ -52,10 +52,10 @@ public class PositionMappingSyncService {
             return;
         }
 
+        // Promotion only. Moving someone off a leader position stays a manual
+        // switch of their position/role.
         if ("MEMBER".equals(before) && "BRANCH_LEADER".equals(after)) {
             promoteHolders(positionId);
-        } else if ("BRANCH_LEADER".equals(before) && "MEMBER".equals(after)) {
-            demoteHolders(positionId);
         }
     }
 
@@ -106,41 +106,6 @@ public class PositionMappingSyncService {
                 "Position {} now maps to BRANCH_LEADER: {} holder(s) promoted, {} skipped",
                 positionId, holders.size() - skipped, skipped
         );
-    }
-
-    private void demoteHolders(Short positionId) {
-        List<Long> userIds = jdbcTemplate.queryForList(
-                """
-                SELECT DISTINCT u.id
-                FROM branch_staff bs
-                JOIN users u ON u.member_id = bs.member_id
-                WHERE bs.position_id = :positionId
-                  AND bs.ended_on IS NULL
-                  AND bs.is_primary = TRUE
-                  AND u.role = 'BRANCH_LEADER'
-                """,
-                new MapSqlParameterSource("positionId", positionId),
-                Long.class
-        );
-
-        // The holder keeps the position itself (now a plain one); only the
-        // leader flag goes. Roles of anyone left with no leader row follow.
-        jdbcTemplate.update(
-                """
-                UPDATE branch_staff
-                SET is_primary = FALSE, updated_at = NOW()
-                WHERE position_id = :positionId
-                  AND ended_on IS NULL
-                  AND is_primary = TRUE
-                """,
-                new MapSqlParameterSource("positionId", positionId)
-        );
-
-        branchStaffRepository.demoteStaleLeaderRoles();
-        revokeSessions(userIds);
-
-        log.info("Position {} no longer maps to BRANCH_LEADER: {} holder(s) demoted",
-                positionId, userIds.size());
     }
 
     private void revokeSessions(List<Long> userIds) {

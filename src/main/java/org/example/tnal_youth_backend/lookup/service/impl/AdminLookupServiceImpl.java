@@ -1277,7 +1277,7 @@ public class AdminLookupServiceImpl
                                 );
 
                 // Members already holding this position follow its new
-                // mapping (MEMBER <-> BRANCH_LEADER).
+                // mapping (MEMBER -> BRANCH_LEADER).
                 positionMappingSyncService.sync(
                         savedPosition.getId(),
                         previousMappedRole,
