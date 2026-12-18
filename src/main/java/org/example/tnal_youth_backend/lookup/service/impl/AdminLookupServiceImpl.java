@@ -118,6 +118,9 @@ public class AdminLookupServiceImpl
     private final ViewerAccessService
             viewerAccessService;
 
+    private final org.example.tnal_youth_backend.member.position.service.PositionMappingSyncService
+            positionMappingSyncService;
+
     private static final java.util.Set<String> PAYMENT_METHOD_CATEGORIES =
             java.util.Set.of("CASH", "BANK", "OTHER");
 
@@ -1253,6 +1256,9 @@ public class AdminLookupServiceImpl
                                 request.mappedRole()
                         );
 
+                String previousMappedRole =
+                        entity.getMappedRole();
+
                 entity.setMappedRole(
                         normalizedMappedRole
                 );
@@ -1264,11 +1270,22 @@ public class AdminLookupServiceImpl
                         )
                 );
 
-                yield toResponse(
+                Position savedPosition =
                         positionRepository
                                 .saveAndFlush(
                                         entity
-                                )
+                                );
+
+                // Members already holding this position follow its new
+                // mapping (MEMBER <-> BRANCH_LEADER).
+                positionMappingSyncService.sync(
+                        savedPosition.getId(),
+                        previousMappedRole,
+                        normalizedMappedRole
+                );
+
+                yield toResponse(
+                        savedPosition
                 );
             }
 
