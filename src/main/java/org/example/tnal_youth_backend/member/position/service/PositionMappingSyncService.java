@@ -18,19 +18,19 @@ import java.util.List;
 /*
  * A position's mapped role is only a label on the positions row; it never
  * touched the members already holding it. So turning "mapped to MEMBER"
- * into "mapped to BRANCH_LEADER" left every holder as a plain member with a
+ * into "mapped to BRANCH_LEADER" left every holder with their old role and a
  * non-primary branch_staff row -- not in any leader list, no leader
  * permissions, yet the personal-info page showed a leader position.
  *
- * This moves the current holders along with the mapping, MEMBER -> BRANCH_LEADER
- * only (promotion; demotion is done by hand). Holders whose account is something else (SECRETARY, VIEWER, ADMIN)
- * chose that role on their own and are left as they are, and so are other
- * mappings (SECRETARY, SECRETARY_REGIONAL, VIEWER), which need coverage or
- * scope data a position change can't supply.
+ * This promotes the current holders when the mapping goes MEMBER ->
+ * BRANCH_LEADER. Members, secretaries and viewers holding it all become
+ * leaders of the branch the row belongs to; an admin or anyone already a
+ * leader is left alone. Demotion is done by hand, not automatically, and
+ * other mappings (SECRETARY, SECRETARY_REGIONAL, VIEWER) are not synced.
  *
  * The one-leader-per-person rule still applies (a member can't lead two
- * different branches), so a holder who already leads elsewhere, or isn't an
- * active member of the branch the row belongs to, is skipped.
+ * different branches), so a holder who already leads elsewhere, or whose
+ * home branch isn't the branch the row belongs to, is skipped.
  */
 @Slf4j
 @Service
@@ -67,7 +67,7 @@ public class PositionMappingSyncService {
                 LEFT JOIN users u ON u.member_id = bs.member_id
                 WHERE bs.position_id = :positionId
                   AND bs.ended_on IS NULL
-                  AND (u.id IS NULL OR u.role = 'MEMBER')
+                  AND (u.id IS NULL OR u.role IN ('MEMBER', 'SECRETARY', 'VIEWER'))
                 """,
                 new MapSqlParameterSource("positionId", positionId),
                 (rs, rowNum) -> new Holder(
@@ -98,6 +98,14 @@ public class PositionMappingSyncService {
             if (holder.userId() != null) {
                 userIds.add(holder.userId());
             }
+        }
+
+        if (!userIds.isEmpty()) {
+            // A promoted viewer no longer has a viewer scope.
+            jdbcTemplate.update(
+                    "UPDATE users SET viewer_scope = NULL WHERE id IN (:ids) AND role = 'BRANCH_LEADER'",
+                    new MapSqlParameterSource("ids", userIds)
+            );
         }
 
         revokeSessions(userIds);
