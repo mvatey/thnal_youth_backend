@@ -14,23 +14,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /*
- * A position's mapped role is only a label on the positions row; it never
- * touched the members already holding it. So turning "mapped to MEMBER"
- * into "mapped to BRANCH_LEADER" left every holder with their old role and a
- * non-primary branch_staff row -- not in any leader list, no leader
- * permissions, yet the personal-info page showed a leader position.
+ * A position's mapped role used to be only a label on the positions row; it
+ * never touched the members already holding it. Changing "mapped to MEMBER"
+ * into "mapped to BRANCH_LEADER" left every holder with their old account
+ * role and a non-primary branch_staff row -- not in any leader list, no
+ * leader permissions, yet the personal-info page showed a leader position.
  *
- * This promotes the current holders when the mapping goes MEMBER ->
- * BRANCH_LEADER. Members, secretaries and viewers holding it all become
- * leaders of the branch the row belongs to; an admin or anyone already a
- * leader is left alone. Demotion is done by hand, not automatically, and
- * other mappings (SECRETARY, SECRETARY_REGIONAL, VIEWER) are not synced.
+ * Now people follow their position: when a position's mapped role (or a
+ * viewer position's scope) changes, every current holder's account is moved
+ * to match -- MEMBER, BRANCH_LEADER, SECRETARY (also the regional kind, which
+ * is a position-level marker on a plain secretary account) or VIEWER. Admin
+ * accounts never change, and holders with no account have nothing to move.
  *
  * The one-leader-per-person rule still applies (a member can't lead two
- * different branches), so a holder who already leads elsewhere, or whose
- * home branch isn't the branch the row belongs to, is skipped.
+ * different branches), and a leader or viewer needs the position's branch to
+ * be their home branch; a holder who can't be moved is skipped and logged.
  */
 @Slf4j
 @Service
@@ -44,43 +45,91 @@ public class PositionMappingSyncService {
     private final RefreshTokenRepository refreshTokenRepository;
 
     @Transactional
-    public void sync(Short positionId, String oldRole, String newRole) {
-        String before = oldRole == null ? "MEMBER" : oldRole;
-        String after = newRole == null ? "MEMBER" : newRole;
+    public void sync(
+            Short positionId,
+            String oldRole,
+            String oldViewerScope,
+            String newRole,
+            String newViewerScope
+    ) {
+        String target = accountRoleFor(newRole);
 
-        if (before.equals(after)) {
+        boolean changed =
+                !Objects.equals(accountRoleFor(oldRole), target)
+                        || "VIEWER".equals(target)
+                        && !Objects.equals(oldViewerScope, newViewerScope);
+
+        if (!changed) {
             return;
         }
 
-        // Promotion only. Moving someone off a leader position stays a manual
-        // switch of their position/role.
-        if ("MEMBER".equals(before) && "BRANCH_LEADER".equals(after)) {
-            promoteHolders(positionId);
-        }
-    }
+        String scope = "VIEWER".equals(target) ? newViewerScope : null;
 
-    private void promoteHolders(Short positionId) {
         List<Holder> holders = jdbcTemplate.query(
                 """
-                SELECT bs.branch_id, bs.member_id, u.id AS user_id
+                SELECT bs.branch_id, bs.member_id, u.id AS user_id, u.role AS user_role,
+                       m.branch_id AS home_branch_id
                 FROM branch_staff bs
-                LEFT JOIN users u ON u.member_id = bs.member_id
+                JOIN members m ON m.id = bs.member_id
+                JOIN users u ON u.member_id = bs.member_id
                 WHERE bs.position_id = :positionId
                   AND bs.ended_on IS NULL
-                  AND (u.id IS NULL OR u.role IN ('MEMBER', 'SECRETARY', 'VIEWER'))
+                  AND u.role <> 'ADMIN'
                 """,
                 new MapSqlParameterSource("positionId", positionId),
                 (rs, rowNum) -> new Holder(
                         rs.getLong("branch_id"),
                         rs.getLong("member_id"),
-                        (Long) rs.getObject("user_id")
+                        rs.getLong("user_id"),
+                        rs.getString("user_role"),
+                        (Long) rs.getObject("home_branch_id")
                 )
         );
 
-        List<Long> userIds = new ArrayList<>();
+        List<Long> movedUserIds = new ArrayList<>();
         int skipped = 0;
 
         for (Holder holder : holders) {
+            boolean viewerScopeChanged =
+                    "VIEWER".equals(target)
+                            && "VIEWER".equals(holder.role())
+                            && !Objects.equals(scope, currentScope(holder.userId()));
+
+            if (target.equals(holder.role()) && !viewerScopeChanged) {
+                continue;
+            }
+
+            if (!move(holder, target, scope, positionId)) {
+                skipped++;
+                continue;
+            }
+
+            movedUserIds.add(holder.userId());
+        }
+
+        revokeSessions(movedUserIds);
+
+        log.info(
+                "Position {} now maps to {}: {} account(s) moved, {} skipped",
+                positionId, target, movedUserIds.size(), skipped
+        );
+    }
+
+    private boolean move(Holder holder, String target, String scope, Short positionId) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("memberId", holder.memberId())
+                .addValue("userId", holder.userId())
+                .addValue("positionId", positionId)
+                .addValue("scope", scope)
+                .addValue("homeBranchId", holder.homeBranchId());
+
+        boolean needsHomeBranch =
+                "BRANCH_LEADER".equals(target) || "VIEWER".equals(target);
+        if (needsHomeBranch && !Objects.equals(holder.homeBranchId(), holder.branchId())) {
+            return false;
+        }
+
+        if ("BRANCH_LEADER".equals(target)) {
             boolean activeInBranch = branchStaffRepository
                     .isActiveMemberOfBranch(holder.branchId(), holder.memberId());
             boolean leadsElsewhere = branchStaffRepository
@@ -89,31 +138,76 @@ public class PositionMappingSyncService {
                     .isPresent();
 
             if (!activeInBranch || leadsElsewhere) {
-                skipped++;
-                continue;
+                return false;
             }
 
+            // Ends coverage elsewhere, makes this row the primary leader row,
+            // and sets users.role.
             branchService.assignLeader(holder.branchId(), holder.memberId(), positionId);
 
-            if (holder.userId() != null) {
-                userIds.add(holder.userId());
-            }
+            jdbcTemplate.update(
+                    "UPDATE users SET viewer_scope = NULL, updated_at = NOW() WHERE id = :userId",
+                    params
+            );
+            return true;
         }
 
-        if (!userIds.isEmpty()) {
-            // A promoted viewer no longer has a viewer scope.
+        // Leaving the leader role: the member keeps the position as a plain
+        // one, only the leader flag goes.
+        if ("BRANCH_LEADER".equals(holder.role())) {
             jdbcTemplate.update(
-                    "UPDATE users SET viewer_scope = NULL WHERE id IN (:ids) AND role = 'BRANCH_LEADER'",
-                    new MapSqlParameterSource("ids", userIds)
+                    """
+                    UPDATE branch_staff
+                    SET is_primary = FALSE, updated_at = NOW()
+                    WHERE member_id = :memberId AND ended_on IS NULL AND is_primary = TRUE
+                    """,
+                    params
             );
         }
 
-        revokeSessions(userIds);
+        // A plain member or a viewer holds no coverage of other branches.
+        if (("MEMBER".equals(target) || "VIEWER".equals(target))
+                && ("BRANCH_LEADER".equals(holder.role()) || "SECRETARY".equals(holder.role()))) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE branch_staff
+                    SET ended_on = CURRENT_DATE, is_primary = FALSE, updated_at = NOW()
+                    WHERE member_id = :memberId AND ended_on IS NULL AND position_id <> :positionId
+                    """,
+                    params
+            );
+        }
 
-        log.info(
-                "Position {} now maps to BRANCH_LEADER: {} holder(s) promoted, {} skipped",
-                positionId, holders.size() - skipped, skipped
+        jdbcTemplate.update(
+                """
+                UPDATE users
+                SET role = :role,
+                    viewer_scope = :scope,
+                    branch_id = CASE WHEN :role = 'VIEWER' THEN :homeBranchId ELSE branch_id END,
+                    updated_at = NOW()
+                WHERE id = :userId
+                """,
+                params.addValue("role", target)
         );
+
+        return true;
+    }
+
+    private String currentScope(Long userId) {
+        List<String> rows = jdbcTemplate.queryForList(
+                "SELECT viewer_scope FROM users WHERE id = :id",
+                new MapSqlParameterSource("id", userId),
+                String.class
+        );
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** SECRETARY_REGIONAL is a position-level marker; the account is a plain secretary. */
+    private static String accountRoleFor(String mappedRole) {
+        if (mappedRole == null) {
+            return "MEMBER";
+        }
+        return "SECRETARY_REGIONAL".equals(mappedRole) ? "SECRETARY" : mappedRole;
     }
 
     private void revokeSessions(List<Long> userIds) {
@@ -125,6 +219,6 @@ public class PositionMappingSyncService {
         }
     }
 
-    private record Holder(Long branchId, Long memberId, Long userId) {
+    private record Holder(Long branchId, Long memberId, Long userId, String role, Long homeBranchId) {
     }
 }

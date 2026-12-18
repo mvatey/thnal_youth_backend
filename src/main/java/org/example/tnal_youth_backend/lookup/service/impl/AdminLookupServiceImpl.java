@@ -1259,6 +1259,9 @@ public class AdminLookupServiceImpl
                 String previousMappedRole =
                         entity.getMappedRole();
 
+                String previousViewerScope =
+                        entity.getMappedViewerScope();
+
                 entity.setMappedRole(
                         normalizedMappedRole
                 );
@@ -1276,12 +1279,14 @@ public class AdminLookupServiceImpl
                                         entity
                                 );
 
-                // Members already holding this position follow its new
-                // mapping (MEMBER -> BRANCH_LEADER).
+                // People follow their position: current holders' accounts
+                // move to the position's new mapping.
                 positionMappingSyncService.sync(
                         savedPosition.getId(),
                         previousMappedRole,
-                        normalizedMappedRole
+                        previousViewerScope,
+                        savedPosition.getMappedRole(),
+                        savedPosition.getMappedViewerScope()
                 );
 
                 yield toResponse(
