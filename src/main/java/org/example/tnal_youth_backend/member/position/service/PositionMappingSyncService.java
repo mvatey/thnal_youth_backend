@@ -17,6 +17,11 @@ import java.util.List;
 import java.util.Objects;
 
 /*
+ * Runs on every save of a position, not only when its mapping changed: holders
+ * who fell out of step earlier (the mapping was edited before this existed)
+ * are brought in line by simply saving the position again. Holders already in
+ * step are skipped, so it is cheap and repeatable.
+ *
  * A position's mapped role used to be only a label on the positions row; it
  * never touched the members already holding it. Changing "mapped to MEMBER"
  * into "mapped to BRANCH_LEADER" left every holder with their old account
@@ -47,21 +52,10 @@ public class PositionMappingSyncService {
     @Transactional
     public void sync(
             Short positionId,
-            String oldRole,
-            String oldViewerScope,
             String newRole,
             String newViewerScope
     ) {
         String target = accountRoleFor(newRole);
-
-        boolean changed =
-                !Objects.equals(accountRoleFor(oldRole), target)
-                        || "VIEWER".equals(target)
-                        && !Objects.equals(oldViewerScope, newViewerScope);
-
-        if (!changed) {
-            return;
-        }
 
         String scope = "VIEWER".equals(target) ? newViewerScope : null;
 

@@ -1256,12 +1256,6 @@ public class AdminLookupServiceImpl
                                 request.mappedRole()
                         );
 
-                String previousMappedRole =
-                        entity.getMappedRole();
-
-                String previousViewerScope =
-                        entity.getMappedViewerScope();
-
                 entity.setMappedRole(
                         normalizedMappedRole
                 );
@@ -1283,8 +1277,6 @@ public class AdminLookupServiceImpl
                 // move to the position's new mapping.
                 positionMappingSyncService.sync(
                         savedPosition.getId(),
-                        previousMappedRole,
-                        previousViewerScope,
                         savedPosition.getMappedRole(),
                         savedPosition.getMappedViewerScope()
                 );
